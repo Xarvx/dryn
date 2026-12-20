@@ -2,15 +2,51 @@
 
 //! `player <file> [seconds] [buffer_frames]`: loops the file through `cpal` and prints latency and underrun stats.
 
-use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, OutputCallbackInfo, SampleFormat};
 use m1_audio::Decoder;
+
+/// Lock-free single-producer single-consumer ring of `f32` samples (capacity is a power of two).
+struct Ring {
+    data: Vec<AtomicU32>,
+    head: AtomicUsize, // next read
+    tail: AtomicUsize, // next write
+    mask: usize,
+}
+
+impl Ring {
+    fn new(min: usize) -> Self {
+        let cap = min.next_power_of_two();
+        Self { data: (0..cap).map(|_| AtomicU32::new(0)).collect(), head: AtomicUsize::new(0), tail: AtomicUsize::new(0), mask: cap - 1 }
+    }
+    fn len(&self) -> usize {
+        self.tail.load(Ordering::Acquire).wrapping_sub(self.head.load(Ordering::Acquire))
+    }
+    fn space(&self) -> usize {
+        self.data.len() - self.len()
+    }
+    fn push_all(&self, v: &[f32]) {
+        let t = self.tail.load(Ordering::Relaxed);
+        for (i, x) in v.iter().enumerate() {
+            self.data[(t + i) & self.mask].store(x.to_bits(), Ordering::Relaxed);
+        }
+        self.tail.store(t.wrapping_add(v.len()), Ordering::Release);
+    }
+    fn pop_into(&self, out: &mut [f32]) -> usize {
+        let h = self.head.load(Ordering::Relaxed);
+        let n = self.len().min(out.len());
+        for (i, o) in out[..n].iter_mut().enumerate() {
+            *o = f32::from_bits(self.data[(h + i) & self.mask].load(Ordering::Relaxed));
+        }
+        self.head.store(h.wrapping_add(n), Ordering::Release);
+        n
+    }
+}
 
 #[derive(Default)]
 struct Stats {
@@ -45,9 +81,9 @@ fn main() {
     let (rate, channels) = (config.sample_rate, usize::from(config.channels));
 
     // Decoder thread: decode, resample (linear) and remix to the device format, fill a bounded queue.
-    let queue: Arc<Mutex<VecDeque<f32>>> = Arc::new(Mutex::new(VecDeque::new()));
+    let queue = Arc::new(Ring::new(rate as usize * channels / 2));
     let stop = Arc::new(AtomicBool::new(false));
-    let cap = rate as usize * channels / 2; // 0.5 s
+    let cap = queue.data.len();
     let (q2, stop2, p) = (queue.clone(), stop.clone(), path.to_path_buf());
     let t_decode = std::thread::spawn(move || {
         let mut decoded_frames = 0u64;
@@ -81,12 +117,10 @@ fn main() {
                     if stop2.load(Ordering::Relaxed) {
                         return (decoded_frames, t.elapsed());
                     }
-                    let mut q = q2.lock().expect("lock");
-                    if q.len() + out.len() <= cap {
-                        q.extend(out.iter());
+                    if q2.space() >= out.len() {
+                        q2.push_all(&out);
                         break;
                     }
-                    drop(q);
                     std::thread::sleep(Duration::from_millis(2));
                 }
             }
@@ -94,7 +128,7 @@ fn main() {
         (decoded_frames, t.elapsed())
     });
     // Pre-roll so the first callbacks do not count as underruns.
-    while queue.lock().expect("lock").len() < cap / 2 {
+    while queue.len() < cap / 2 {
         std::thread::sleep(Duration::from_millis(5));
     }
 
@@ -112,18 +146,7 @@ fn main() {
                 s_cb.lat_sum_us.fetch_add(lat, Ordering::Relaxed);
                 s_cb.callbacks.fetch_add(1, Ordering::Relaxed);
                 s_cb.frames.fetch_add((data.len() / channels) as u64, Ordering::Relaxed);
-                let mut filled = 0;
-                if let Ok(mut q) = q_cb.try_lock() {
-                    while filled < data.len() {
-                        match q.pop_front() {
-                            Some(v) => {
-                                data[filled] = v;
-                                filled += 1;
-                            }
-                            None => break,
-                        }
-                    }
-                }
+                let filled = q_cb.pop_into(data);
                 if filled < data.len() {
                     data[filled..].fill(0.0);
                     s_cb.underruns.fetch_add(1, Ordering::Relaxed);
