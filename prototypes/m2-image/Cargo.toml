@@ -1,0 +1,18 @@
+# Prototype M-2 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "m2-image"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
+jpeg-decoder = "0.3"
+zune-jpeg = "0.5.17"
+zune-core = "0.5"
+
+[profile.release]
+opt-level = 3
