@@ -1,0 +1,17 @@
+# Prototype P5 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "p5-list"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+taffy = "0.17.0"
+fontdue = "0.9.5"
+p1-render = { path = "../p1-render" }
+
+[profile.release]
+opt-level = 3
