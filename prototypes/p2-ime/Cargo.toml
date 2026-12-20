@@ -1,0 +1,18 @@
+# Prototype P2 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "p2-ime"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+cosmic-text = "0.19.0"
+winit = "0.30.13"
+softbuffer = "0.4.8"
+unicode-segmentation = "1"
+
+[profile.release]
+opt-level = 3

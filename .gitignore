@@ -13,3 +13,4 @@ Thumbs.db
 *.jks
 .env
 .env.*
+ime-events.log
