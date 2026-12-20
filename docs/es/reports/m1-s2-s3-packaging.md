@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m1-s2-s3-packaging.md | hash: 5d2e2979669f90f0 -->
+<!-- source: docs/reports/m1-s2-s3-packaging.md | hash: bb65199f0fa25f9e -->
 
 # Informe M1: S2 (inyectar un payload en un `.exe` de Windows) y S3 (reconstruir un AppImage)
 
@@ -41,12 +41,13 @@ imagen, reemplaza `payload.dpk` y escribe una imagen nueva tras el mismo runtime
 | Reemplazar el contenido y leerlo de vuelta | Superado (también con un payload aleatorio de 5 MB) |
 | Bytes reproducibles | Superado. La misma entrada da la misma salida, y reconstruir una imagen ya reconstruida no cambia nada (marcas de tiempo a 0, un solo propietario) |
 | Entrada inválida o truncada | Devuelve un error, sin pánico |
-| Funciona en un Linux limpio | **No probado.** Aquí no hay máquina Linux ni WSL, y no se usó un runtime real de AppImage (descargar el runtime oficial necesita permiso de Xarvox) |
+| Funciona con el runtime oficial | Superado. Con el `runtime-x86_64` oficial (type2-runtime, 944 632 bytes, descargado con permiso de Xarvox y fuera del repo), el desplazamiento de SquashFS calculado desde la tabla de secciones ELF es exactamente el tamaño del runtime, y la reconstrucción deja intactos los bytes del runtime |
+| Funciona en un Linux limpio | **No probado.** Aquí no hay máquina Linux ni WSL, así que nunca se ejecutó un AppImage reconstruido |
 
 Hallazgos:
 
-- **Licencia:** `backhand` trae `xxhash-rust` 0.8.21 con licencia **BSL-1.0** (Boost Software License). Es permisiva, pero no está en
-  la lista permitida de `CLAUDE.md`, así que `cargo deny` la rechaza. **Necesita decisión de Xarvox.**
+- **Licencia:** `backhand` trae `xxhash-rust` 0.8.21 con licencia **BSL-1.0** (Boost Software License). Xarvox aprobó BSL-1.0
+  (registro 0005), así que `cargo deny` ya la acepta.
 - Por defecto `backhand` compila desde el código fuente bibliotecas de compresión en C (`liblzma`/xz y `zstd`), así que necesita un compilador de C. Los AppImage reales
   usan zstd o xz, así que hacen falta algunas. Las opciones solo en Rust (solo gzip) no podrían leer la mayoría de las imágenes.
 - Reescribir lee la imagen completa, así que exportar una app grande cuesta memoria y tiempo proporcionales al tamaño. No se midió con una imagen grande.
@@ -54,5 +55,5 @@ Hallazgos:
 
 ## Conclusión
 
-Las dos ideas funcionan en principio con crates permitidos o casi permitidos. Antes de cerrar S2 y S3: prueba de antivirus, ejecución en Linux de un AppImage real
-reconstruido (VM limpia) y la decisión sobre BSL-1.0. El Plan B de S3 (`mksquashfs` como herramienta opcional) no hace falta por ahora.
+Las dos ideas funcionan en principio con crates permitidos o casi permitidos. Antes de cerrar S2 y S3: prueba de antivirus y ejecución en Linux de un AppImage real
+reconstruido (VM limpia). El Plan B de S3 (`mksquashfs` como herramienta opcional) no hace falta por ahora.

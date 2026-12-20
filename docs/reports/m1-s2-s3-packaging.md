@@ -39,12 +39,13 @@ image, replaces `payload.dpk`, and writes a new image after the same runtime.
 | Replace content and read it back | Passed (also a 5 MB random payload) |
 | Reproducible bytes | Passed. Same input gives the same output, and rebuilding an already rebuilt image changes nothing (timestamps fixed to 0, one owner) |
 | Invalid or truncated input | Returns an error, with no panic |
-| Runs on a clean Linux | **Not tested.** There is no Linux machine or WSL here, and no real AppImage runtime was used (downloading the official runtime needs Xarvox's permission) |
+| Works with the official runtime | Passed. With the official `runtime-x86_64` (type2-runtime, 944,632 bytes, downloaded with Xarvox's permission, kept out of the repo), the SquashFS offset computed from the ELF section table is exactly the runtime size, and the rebuild keeps the runtime bytes unchanged |
+| Runs on a clean Linux | **Not tested.** There is no Linux machine or WSL here, so a rebuilt AppImage was never executed |
 
 Findings:
 
-- **License:** `backhand` pulls `xxhash-rust` 0.8.21 under **BSL-1.0** (Boost Software License). It is permissive, but it is not in
-  the allowed list in `CLAUDE.md`, so `cargo deny` rejects it. **Needs Xarvox's decision.**
+- **License:** `backhand` pulls `xxhash-rust` 0.8.21 under **BSL-1.0** (Boost Software License). Xarvox approved BSL-1.0
+  (record 0005), so `cargo deny` now accepts it.
 - By default `backhand` builds C compression libraries (`liblzma`/xz and `zstd`) from source, so it needs a C compiler. Real AppImages
   use zstd or xz, so some of them are needed. Pure Rust choices (gzip only) could not read most images.
 - Rewriting reads the whole image, so exporting a large app costs memory and time proportional to the app size. It was not measured on a large image.
@@ -52,5 +53,5 @@ Findings:
 
 ## Conclusion
 
-Both ideas work in principle with allowed or nearly allowed crates. Before closing S2 and S3: antivirus test, a Linux run of a rebuilt real AppImage
-(clean VM), and the BSL-1.0 decision. Plan B for S3 (`mksquashfs` as an optional tool) is not needed so far.
+Both ideas work in principle with allowed or nearly allowed crates. Before closing S2 and S3: antivirus test and a Linux run of a rebuilt real AppImage
+(clean VM). Plan B for S3 (`mksquashfs` as an optional tool) is not needed so far.

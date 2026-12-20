@@ -1,0 +1,17 @@
+# Prototype M-1 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+# `symphonia` is MPL-2.0: allowed in experiments only (record 0006).
+[package]
+name = "m1-audio"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+cpal = "0.18.2"
+symphonia = { version = "0.6.1", features = ["mp3", "wav", "pcm"] }
+
+[profile.release]
+opt-level = 3
