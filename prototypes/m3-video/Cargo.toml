@@ -1,0 +1,32 @@
+# Prototype M-3 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "m3-video"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+wgpu = "31.0.1"
+pollster = "1.0.3"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
+[dependencies.windows]
+version = "0.62.2"
+features = [
+  "Win32_Foundation",
+  "Win32_Media_MediaFoundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_System_Com",
+  "Win32_System_Threading",
+  "Win32_Security",
+  "Win32_Graphics_Direct3D12",
+]
+
+[profile.release]
+opt-level = 3
