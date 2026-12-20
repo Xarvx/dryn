@@ -1,0 +1,12 @@
+[package]
+name = "dryn-render"
+version = "0.0.0"
+description = "Own renderer: display list, GPU and CPU backends."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

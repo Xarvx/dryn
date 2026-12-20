@@ -1,0 +1,12 @@
+[package]
+name = "dryn-blocks"
+version = "0.0.0"
+description = "Visual block editor over the DScript AST."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

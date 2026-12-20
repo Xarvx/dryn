@@ -1,0 +1,12 @@
+[package]
+name = "dryn-fmt"
+version = "0.0.0"
+description = "Official DScript formatter."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

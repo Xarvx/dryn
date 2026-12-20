@@ -1,0 +1,12 @@
+[package]
+name = "dryn-i18n"
+version = "0.0.0"
+description = "Translation catalogs, plurals, formatting and locale."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

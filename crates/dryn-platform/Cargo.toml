@@ -1,0 +1,12 @@
+[package]
+name = "dryn-platform"
+version = "0.0.0"
+description = "Windows, input and system access (per platform)."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

@@ -1,0 +1,16 @@
+[package]
+name = "dryn-cli"
+version = "0.0.0"
+description = "Command line interface: the `dryn` binary."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dryn"
+path = "src/main.rs"

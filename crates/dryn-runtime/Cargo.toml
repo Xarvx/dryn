@@ -1,0 +1,12 @@
+[package]
+name = "dryn-runtime"
+version = "0.0.0"
+description = "Runtime precompiled as an export template."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

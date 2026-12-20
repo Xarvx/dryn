@@ -1,0 +1,12 @@
+[package]
+name = "dryn-layout"
+version = "0.0.0"
+description = "Layout engine (flex and grid, logical properties)."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

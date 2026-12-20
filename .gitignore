@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+Cargo.lock.bak
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
+# Never commit secrets or signing keys
+*.pem
+*.key
+*.keystore
+*.jks
+.env
+.env.*

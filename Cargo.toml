@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/dryn-anim",
+    "crates/dryn-blocks",
+    "crates/dryn-camera",
+    "crates/dryn-cli",
+    "crates/dryn-core",
+    "crates/dryn-dap",
+    "crates/dryn-dscript",
+    "crates/dryn-fmt",
+    "crates/dryn-i18n",
+    "crates/dryn-layout",
+    "crates/dryn-lsp",
+    "crates/dryn-media",
+    "crates/dryn-net",
+    "crates/dryn-pack",
+    "crates/dryn-pkg",
+    "crates/dryn-platform",
+    "crates/dryn-plugin-abi",
+    "crates/dryn-plugin-host",
+    "crates/dryn-plugin-sdk",
+    "crates/dryn-render",
+    "crates/dryn-runtime",
+    "crates/dryn-services",
+    "crates/dryn-studio",
+    "crates/dryn-text",
+    "crates/dryn-ui",
+    "crates/dryn-vm",
+    "xtask",
+]
+
+[workspace.package]
+license = "Zlib"
+edition = "2024"
+rust-version = "1.100"
+authors = ["Xarvox and the Dryn contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+module_name_repetitions = "allow"
+
+[profile.release]
+lto = "thin"
+strip = true

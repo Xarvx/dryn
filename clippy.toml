@@ -1,0 +1,2 @@
+# Project names and terms that are not code, so doc_markdown should not ask for backticks.
+doc-valid-idents = ["DScript", "AppImage", "WebSocket", "GitHub", "AccessKit", "..",]

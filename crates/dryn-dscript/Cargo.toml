@@ -1,0 +1,12 @@
+[package]
+name = "dryn-dscript"
+version = "0.0.0"
+description = "DScript lexer, parser, AST and bytecode compiler."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true

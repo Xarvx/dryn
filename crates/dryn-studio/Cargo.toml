@@ -1,0 +1,16 @@
+[package]
+name = "dryn-studio"
+version = "0.0.0"
+description = "Dryn Studio, the graphical editor."
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dryn-studio"
+path = "src/main.rs"
