@@ -1,8 +1,8 @@
-<!-- source: docs/reports/m1-i1-icu.md | hash: b9844f5b53626e10 -->
+<!-- source: docs/reports/m1-i1-icu.md | hash: 8b44bcf8a29e49f8 -->
 
 # Informe M1: I1, plurales y formatos con `icu4x`
 
-Estado: **superado en parte**. Plurales, números, fechas y tamaño superados. La carga perezosa y la moneda no se han probado.
+Estado: **superado**, salvo la moneda (ver abajo). Plurales, números, fechas, tamaño recortado y carga desde un blob superados.
 Código: `prototypes/i1-icu/` (desechable, fuera del workspace). Crate: `icu` 2.4.0 (Unicode-3.0, permitida).
 
 ## Resultado
@@ -14,15 +14,23 @@ Código: `prototypes/i1-icu/` (desechable, fuera del workspace). Crate: `icu` 2.
 | Formato de fechas | `December 20, 2026`, `20 de diciembre de 2026`, árabe y `2026年12月20日` |
 | Datos por debajo de 2 MB | Superado con margen. Un binario release (optimizado en tamaño, LTO, sin símbolos) con plurales, decimales y fechas de **todos** los idiomas pesa 996 KB. Los datos de cuatro idiomas serán una fracción |
 
-## Sin cubrir (hay que hacerlo antes de cerrar I1)
+## Blob recortado y carga (medido)
 
-1. **Carga perezosa desde el payload** (`icu_provider_blob` 2.4.0 existe, misma licencia). Aún no se ha probado.
-   Necesita un blob de datos generado para los idiomas de la app (`icu_provider_export`), que es el paso previsto de `dryn export`.
-2. Formato de **moneda**. Está en `icu_experimental`, que no es una API estable. Decidir si depender de ella,
+- El blob se generó con `icu4x-datagen` 2.4.0 (`--format blob`), solo con los marcadores que usa el binario del
+  prototipo (`--markers-for-bin`) y solo `en`, `es`, `ar`, `ja`.
+- Tamaño: **235 322 bytes** (unos 230 KB), o unos **26 KB** comprimido con zlib. Muy por debajo del presupuesto de 2 MB
+  (plurales, decimales y fechas largas; deja margen para otros formatos).
+- `prototypes/i1-icu/src/bin/blob.rs` lee el blob desde bytes en ejecución (`BlobDataProvider`) y da los mismos
+  resultados de plural, número y fecha que la versión con datos compilados. Un idioma que no está en el blob (`fr`)
+  devuelve un error, sin pánico. Como el proveedor toma bytes planos, el blob puede ser una sección del payload `.dpk`.
+
+## Sin cubrir
+
+1. El formato de **moneda** está en `icu_experimental`, que no es una API estable. Decidir si depender de ella,
    esperar o formatear moneda con una tabla propia pequeña.
-3. **Medición del blob recortado.** Los 996 KB son un techo, no la medida de un blob recortado.
+2. Solo se comprobaron fechas largas (`YMD::long`) y decimales. Hora, tiempo relativo y listas no se han probado.
 
 ## Conclusión
 
-No hay motivo para cambiar la decisión de usar `icu4x`. El presupuesto de 2 MB parece seguro. Siguiente paso (dentro de I1, pequeño):
-generar un blob para `en`, `es`, `ar`, `ja`, cargarlo en ejecución y medir su tamaño exacto.
+No hay motivo para cambiar la decisión de usar `icu4x`. El presupuesto de 2 MB es seguro con mucho margen y la carga
+desde el payload funciona. El paso `dryn export` ejecutará la librería datagen para los idiomas de la app.
