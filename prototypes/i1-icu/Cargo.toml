@@ -1,0 +1,19 @@
+# Prototype I1 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "i1-icu"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+icu = "2.4.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
