@@ -1,0 +1,18 @@
+# Prototype S2 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "s2-exe"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[dependencies]
+editpe = "0.2.4"
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+strip = true
