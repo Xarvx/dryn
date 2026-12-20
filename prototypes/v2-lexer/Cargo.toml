@@ -1,0 +1,12 @@
+# Prototype V2 (see docs/m1-plan.md). Disposable. Not part of the main workspace.
+[package]
+name = "v2-lexer"
+version = "0.0.0"
+edition = "2024"
+license = "Zlib"
+publish = false
+
+[workspace]
+
+[profile.test]
+opt-level = 3
