@@ -1,4 +1,4 @@
-<!-- source: docs/icons-style.md | hash: d11ab958ff4f438d -->
+<!-- source: docs/icons-style.md | hash: ee6aea6133a76e4f -->
 
 # Guía de estilo de iconos de Dryn Studio (borrador 0.1)
 
@@ -82,7 +82,7 @@ Xarvox revisa la tanda y da comentarios. El agente principal los incorpora a est
 
 ## 7. Registro de comentarios
 
-_Aún sin comentarios. Primera tanda pendiente._
+- Tanda 1 (2026-12-20): a Xarvox le gusta el conjunto. No pidió cambios. Las reglas actuales se mantienen.
 
 ## 8. Primera tanda (pedida)
 
