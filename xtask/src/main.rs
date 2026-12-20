@@ -74,14 +74,12 @@ fn expected_pairs(root: &Path) -> Vec<(PathBuf, PathBuf)> {
         PathBuf::from("CLAUDE.md"),
         PathBuf::from("docs/es/CLAUDE.md"),
     )];
-    for dir in ["docs", "docs/decisions"] {
+    for dir in ["docs", "docs/decisions", "docs/reports"] {
         for file in markdown_files(&root.join(dir)) {
             if let Some(name) = file.file_name() {
-                let mirror = if dir == "docs" {
-                    Path::new("docs/es").join(name)
-                } else {
-                    Path::new("docs/es/decisions").join(name)
-                };
+                let mirror = Path::new("docs/es")
+                    .join(dir.strip_prefix("docs/").unwrap_or(""))
+                    .join(name);
                 pairs.push((Path::new(dir).join(name), mirror));
             }
         }
