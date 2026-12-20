@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 951f70ff784e1f1e -->
+<!-- source: CLAUDE.md | hash: 2092bc1156e1beca -->
 
 # Dryn
 
@@ -30,6 +30,8 @@ Cada documento tiene un espejo en español en `docs/es/` (mismo nombre de archiv
 | `docs/glossary.md` | Términos en inglés y español |
 | `docs/roadmap.md` | Hitos, riesgos, Plan B y forma de trabajo |
 | `docs/m1-plan.md` | Plan de los prototipos de riesgo de M1 (a la espera de aprobación del dueño) |
+| `docs/icons-style.md` | Guía de estilo de iconos de Studio (borrador, revisado por Xarvox por tandas) |
+| `docs/reports/` | Informes de los prototipos de M1 |
 | `docs/decisions/` | Registros de decisión (uno por decisión importante) |
 | `docs/es/` | Espejo en español de cada documento anterior |
 

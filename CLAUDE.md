@@ -28,6 +28,8 @@ Every document has a Spanish mirror in `docs/es/` (same file name).
 | `docs/glossary.md` | Terms in English and Spanish |
 | `docs/roadmap.md` | Milestones, risks, Plan B and way of working |
 | `docs/m1-plan.md` | Plan of the M1 risk prototypes (awaiting owner approval) |
+| `docs/icons-style.md` | Style guide for Studio icons (draft, reviewed by Xarvox per batch) |
+| `docs/reports/` | Reports of the M1 prototypes |
 | `docs/decisions/` | Decision records (one per important decision) |
 | `docs/es/` | Spanish mirror of every document above |
 
