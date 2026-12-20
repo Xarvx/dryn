@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 2092bc1156e1beca -->
+<!-- source: CLAUDE.md | hash: 92cb6271489fd970 -->
 
 # Dryn
 
@@ -49,7 +49,7 @@ Registro: `docs/decisions/0001-license-zlib.md`.
 - Cada archivo fuente lleva `// SPDX-License-Identifier: Zlib`.
 - Cada `Cargo.toml` declara `license = "Zlib"`.
 - Licencias de dependencias permitidas:
-  Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0.
+  Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0, BSL-1.0.
 - Pide aprobación a Xarvox antes de aceptar MPL-2.0, LGPL, GPL, AGPL o licencias sin SPDX.
 - Muchas dependencias exigen aviso en los binarios. `dryn export` debe incluir
   un archivo de licencias de terceros en cada app (candidato: `cargo-about`).
@@ -520,6 +520,8 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] Nomenclatura: Dryn (motor) y DScript (lenguaje) (registro 0002).
 - [x] Idiomas del proyecto: inglés canónico, espejo en español (registro 0003).
 - [x] i18n nativo con sección Traducciones en Studio (registro 0004).
+- [x] BSL-1.0 añadida a las licencias de dependencias permitidas (registro 0005).
+- [x] `symphonia` (MPL-2.0) permitido solo en experimentos (registro 0006).
 - [x] Ejecución de DScript: bytecode y VM propia.
 - [x] Tipado: estático con inferencia.
 - [x] Runtime asíncrono y cliente HTTP: `tokio` y `reqwest`.

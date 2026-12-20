@@ -36,7 +36,7 @@ Contributions are accepted under the [zlib license](LICENSE).
 
 ## Licenses of dependencies
 
-Allowed: Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0.
+Allowed: Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0, BSL-1.0.
 MPL-2.0, LGPL, GPL, AGPL and licenses without SPDX need approval from the project owner.
 `cargo deny check` enforces this in CI.
 

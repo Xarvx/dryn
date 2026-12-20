@@ -47,7 +47,7 @@ Record: `docs/decisions/0001-license-zlib.md`.
 - Every source file starts with `// SPDX-License-Identifier: Zlib`.
 - Every `Cargo.toml` declares `license = "Zlib"`.
 - Allowed dependency licenses:
-  Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0.
+  Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0, BSL-1.0.
 - Ask Xarvox for approval before accepting MPL-2.0, LGPL, GPL, AGPL or licenses without SPDX.
 - Many dependencies require a notice in binaries. `dryn export` must include a
   third-party licenses file in every app (candidate: `cargo-about`).
@@ -519,6 +519,8 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] Naming: Dryn (engine) and DScript (language) (record 0002).
 - [x] Project languages: English canonical, Spanish mirror (record 0003).
 - [x] Native i18n with a Translations section in Studio (record 0004).
+- [x] BSL-1.0 added to the allowed dependency licenses (record 0005).
+- [x] `symphonia` (MPL-2.0) allowed in experiments only (record 0006).
 - [x] DScript execution: bytecode and own VM.
 - [x] Typing: static with inference.
 - [x] Async runtime and HTTP client: `tokio` and `reqwest`.
