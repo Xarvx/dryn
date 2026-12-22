@@ -251,3 +251,21 @@ fn errors() {
         "E0203",
     );
 }
+
+#[test]
+fn a_single_field_needs_no_name() {
+    let e = "type E:\n    pub message: Text\n";
+    prints(
+        &format!("{e}print(E(\"a\").message)\nprint(E(message = \"b\").message)\n"),
+        "a|b",
+    );
+    prints(
+        &format!("{e}try:\n    fail E(\"missing\")\ncatch x:\n    print(x.message)\n"),
+        "missing",
+    );
+    fails(
+        "type P:\n    pub x: Int\n    pub y = 0\nlet p = P(1)\n",
+        "E0216",
+    );
+    fails("type S:\n    secret = 0\nlet s = S(1)\n", "E0219");
+}

@@ -1577,7 +1577,9 @@ impl<'a> Tables<'a> {
             );
         }
         if let Some(id) = self.record_ids.get(name.as_str()).copied() {
-            if args.iter().any(|a| a.name.is_none()) {
+            // A type with a single field may be built without naming it (record 0013).
+            let lone = self.records[id].fields.len() == 1 && args.len() == 1;
+            if !lone && args.iter().any(|a| a.name.is_none()) {
                 return error(
                     pos,
                     "E0216",
@@ -1941,17 +1943,18 @@ impl<'a> Tables<'a> {
                     let Some(at) = wanted.iter().position(|w| w.0 == n) else {
                         return error(pos, "E0216", format!("`{callee}` has no `{n}`"), None);
                     };
-                    if !wanted[at].3 {
-                        return error(
-                            a.value.pos,
-                            "E0219",
-                            format!("field `{n}` of `{callee}` is private"),
-                            Some("declare it with `pub` to set it from outside"),
-                        );
-                    }
                     at
                 }
             };
+            let (name, _, _, public) = &wanted[at];
+            if !public {
+                return error(
+                    a.value.pos,
+                    "E0219",
+                    format!("field `{name}` of `{callee}` is private"),
+                    Some("declare it with `pub` to set it from outside"),
+                );
+            }
             if given[at].replace(&a.value).is_some() {
                 return error(
                     pos,

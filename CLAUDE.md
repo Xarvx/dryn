@@ -531,6 +531,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] M2 starts while M1 stays open (record 0010).
 - [x] `not`, `print` and a register VM (record 0011).
 - [x] The length of a list is `len()` (record 0012).
+- [x] A one-field type may omit the field name (record 0013).
 - [x] DScript execution: bytecode and own VM.
 - [x] Typing: static with inference.
 - [x] Async runtime and HTTP client: `tokio` and `reqwest`.

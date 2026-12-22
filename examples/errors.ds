@@ -18,7 +18,7 @@ fn apply(total: Int, command: Command) -> Int fails ParseError:
     match command:
         add(n): return total + n
         reset: return 0
-        unknown(word): fail ParseError(message = "unknown command {word}")
+        unknown(word): fail ParseError("unknown command {word}")
 
 fn last(items: List[Int]) -> Int?:
     if items.len() == 0: return none

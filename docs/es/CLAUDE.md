@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 76c54ea4a9357e66 -->
+<!-- source: CLAUDE.md | hash: f22ed707e91c261d -->
 
 # Dryn
 
@@ -532,6 +532,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] M2 empieza con M1 abierto (registro 0010).
 - [x] `not`, `print` y VM de registros (registro 0011).
 - [x] El largo de una lista es `len()` (registro 0012).
+- [x] Un tipo de un campo puede omitir su nombre (registro 0013).
 - [x] Ejecución de DScript: bytecode y VM propia.
 - [x] Tipado: estático con inferencia.
 - [x] Runtime asíncrono y cliente HTTP: `tokio` y `reqwest`.

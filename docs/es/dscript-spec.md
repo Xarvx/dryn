@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: b71934905f7a4c5f -->
+<!-- source: docs/dscript-spec.md | hash: def7fea163c9f1ef -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -146,6 +146,7 @@ else:
 - `not x` niega un `Bool`. Une más débil que las comparaciones y más fuerte que `and`. **[Decidido]** (registro 0011)
 - Un caso de `choice` con datos se compara con `nombre(a, b):`. **[Decidido]** (registro 0011)
 - `items.len()` da el número de elementos de una lista, como `Int`. **[Decidido]** (registro 0012)
+- Un `type` con exactamente un campo puede crearse sin nombrarlo: `FileError("missing")`. **[Decidido]** (registro 0013)
 - `print(valor)` escribe una línea en la consola. **[Decidido]** (registro 0011)
 - Escapes en textos: `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}`. **[Decidido]** (registro 0011)
 
