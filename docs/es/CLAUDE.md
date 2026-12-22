@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 92cb6271489fd970 -->
+<!-- source: CLAUDE.md | hash: 2e24933b651e6dc8 -->
 
 # Dryn
 
@@ -29,7 +29,7 @@ Cada documento tiene un espejo en español en `docs/es/` (mismo nombre de archiv
 | `docs/i18n-spec.md` | Soporte nativo de varios idiomas: catálogos, plurales, sección de Studio, CLI |
 | `docs/glossary.md` | Términos en inglés y español |
 | `docs/roadmap.md` | Hitos, riesgos, Plan B y forma de trabajo |
-| `docs/m1-plan.md` | Plan de los prototipos de riesgo de M1 (a la espera de aprobación del dueño) |
+| `docs/m1-plan.md` | Plan de los prototipos de riesgo de M1 (aprobado) |
 | `docs/icons-style.md` | Guía de estilo de iconos de Studio (borrador, revisado por Xarvox por tandas) |
 | `docs/reports/` | Informes de los prototipos de M1 |
 | `docs/decisions/` | Registros de decisión (uno por decisión importante) |
@@ -50,6 +50,7 @@ Registro: `docs/decisions/0001-license-zlib.md`.
 - Cada `Cargo.toml` declara `license = "Zlib"`.
 - Licencias de dependencias permitidas:
   Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0, BSL-1.0.
+- Solo los archivos de fuente pueden usar además OFL-1.1 (registro 0008).
 - Pide aprobación a Xarvox antes de aceptar MPL-2.0, LGPL, GPL, AGPL o licencias sin SPDX.
 - Muchas dependencias exigen aviso en los binarios. `dryn export` debe incluir
   un archivo de licencias de terceros en cada app (candidato: `cargo-about`).
@@ -197,6 +198,7 @@ Razones:
   - El verificador de la VM valida que solo valores enviables crucen hilos.
 - **[Decidido]** Existe un borrador de DScript en `docs/dscript-spec.md`.
   - Sintaxis por indentación. Todo bloque se abre con `:`.
+  - Los identificadores pueden usar Unicode (UAX #31) (registro 0007).
   - Sin `;` y sin llaves de bloque.
   - Visibilidad real: privado por defecto, `pub(pkg)` y `pub`.
   - El compilador y el verificador de la VM imponen la visibilidad.
@@ -223,6 +225,7 @@ Resumen:
 - **[Decidido]** El diseño usa propiedades lógicas (`start`, `end`) y se refleja en idiomas de derecha a izquierda.
 - **[Decidido]** Las animaciones se interpolan en el motor, sin VM por fotograma.
 - **[Decidido]** Accesibilidad desde el diseño: cada widget declara su semántica.
+- **[Decidido]** GPU de bajo consumo por defecto y Direct3D 12 en Windows (registro 0009).
 - **[Riesgo]** Texto, IME y teclado móvil. Haz los prototipos P1 a P6 antes de construir encima.
 - Los nombres de crates son candidatos. Compáralos antes de elegir.
 
@@ -522,6 +525,10 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] i18n nativo con sección Traducciones en Studio (registro 0004).
 - [x] BSL-1.0 añadida a las licencias de dependencias permitidas (registro 0005).
 - [x] `symphonia` (MPL-2.0) permitido solo en experimentos (registro 0006).
+- [x] Reglas léxicas de DScript e identificadores Unicode (registro 0007).
+- [x] OFL-1.1 solo para fuentes (registro 0008).
+- [x] Valores por defecto de render: GPU de bajo consumo, Direct3D 12 en Windows (registro 0009).
+- [x] M2 empieza con M1 abierto (registro 0010).
 - [x] Ejecución de DScript: bytecode y VM propia.
 - [x] Tipado: estático con inferencia.
 - [x] Runtime asíncrono y cliente HTTP: `tokio` y `reqwest`.

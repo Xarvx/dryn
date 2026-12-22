@@ -389,6 +389,13 @@ Rules:
 
 Each prototype ends with a short report. If M-3 or M-6 fail, the approach is reviewed before continuing.
 
+### Points proposed by the M1 prototypes
+
+- **[Proposal]** Images are decoded at the size they are shown, on worker threads, into a cache with a byte budget and a way to cancel.
+- **[Proposal]** The audio callback never locks and never allocates.
+- **[Proposal]** Windows video: Media Foundation with DXVA, NV12 to BGRA on the GPU, a shared texture imported into `wgpu`
+  (Direct3D 12) and ordered with a shared fence (`docs/reports/m1-m3-video.md`).
+
 ## 19. Open questions
 
 - [ ] Video library on Linux (GStreamer, FFmpeg, VA-API).

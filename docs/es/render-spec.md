@@ -1,4 +1,4 @@
-<!-- source: docs/render-spec.md | hash: a7a938919a881ee5 -->
+<!-- source: docs/render-spec.md | hash: 75a7a2b98489b77b -->
 
 # Renderizador, diseño e interfaz de Dryn (borrador 0.2)
 
@@ -498,6 +498,16 @@ El agente de desarrollo debe hacer estos prototipos pequeños, en este orden:
 
 Cada prototipo termina con un informe corto: qué funcionó, qué falló y qué se recomienda.
 Si un prototipo falla, se revisa la decisión antes de seguir.
+
+### Puntos fijados por los prototipos de M1
+
+- **[Decidido]** (registro 0009) El adaptador por defecto es la GPU de bajo consumo; un ajuste de proyecto pide alto rendimiento.
+- **[Decidido]** (registro 0009) En Windows el backend de `wgpu` por defecto es Direct3D 12.
+- **[Decidido]** (registro 0009) Las listas virtuales pueden costar unos 12 bytes de memoria por fila.
+- **[Decidido]** (registro 0008) La fuente por defecto puede usar la SIL OFL 1.1.
+- **[Propuesta]** Las listas virtuales anclan la primera fila visible cuando cambian las alturas medidas por encima.
+- **[Propuesta]** Izquierda y Derecha mueven el cursor en orden visual en texto bidireccional.
+- **[Propuesta]** El campo de texto resalta el segmento que el IME está convirtiendo.
 
 ## 17. Preguntas abiertas
 

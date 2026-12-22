@@ -1,4 +1,4 @@
-<!-- source: docs/roadmap.md | hash: 46518d749258e4db -->
+<!-- source: docs/roadmap.md | hash: 1042199ce557a977 -->
 
 # Hoja de ruta de Dryn (borrador 0.2)
 
@@ -121,6 +121,8 @@ Salida:
 - Pruebas de ida y vuelta texto ↔ AST.
 - Pruebas de fugas: ningún `ref type` queda vivo sin razón.
 - Demo: un programa de consola de unas 100 líneas.
+
+Cambio de orden (registro 0010): M2 empezó mientras M1 sigue abierto por los prototipos que necesitan equipo.
 
 ### M3 — UI mínima en escritorio **[XL]**
 

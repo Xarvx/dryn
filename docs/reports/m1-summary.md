@@ -37,7 +37,7 @@ The highest remaining risk is **P3** (keyboard and composition on Android).
 
 ## 3. Decisions for Xarvox
 
-Each has a recommendation. Nothing is applied until you answer.
+Xarvox accepted recommendations 1 to 7 on 2026-12-22 (records 0007 to 0010) and approved starting M2. Item 8 stays open.
 
 | # | Question | Recommendation and reason | Needed before |
 |---|---|---|---|

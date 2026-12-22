@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m1-summary.md | hash: 2307c96f9f338594 -->
+<!-- source: docs/reports/m1-summary.md | hash: 7fdf6d3278cc7672 -->
 
 # Resumen de M1: resultados de los prototipos y decisiones pendientes
 
@@ -39,7 +39,7 @@ El mayor riesgo que queda es **P3** (teclado y composición en Android).
 
 ## 3. Decisiones para Xarvox
 
-Cada una trae una recomendación. No se aplica nada hasta que respondas.
+Xarvox aceptó las recomendaciones 1 a 7 el 2026-12-22 (registros 0007 a 0010) y aprobó empezar M2. El punto 8 sigue abierto.
 
 | # | Pregunta | Recomendación y razón | Hace falta antes de |
 |---|---|---|---|

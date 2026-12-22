@@ -1,4 +1,4 @@
-<!-- source: docs/services-spec.md | hash: d6e7f0e9b7ee173d -->
+<!-- source: docs/services-spec.md | hash: 4cd49ffe1565d7dd -->
 
 # Multimedia y servicios del sistema (borrador 0.2)
 
@@ -390,6 +390,13 @@ Reglas:
 6. **M-6:** feed vertical de vídeo con precarga en un teléfono de gama media.
 
 Cada prototipo termina con un informe corto. Si M-3 o M-6 fallan, se revisa el enfoque antes de seguir.
+
+### Puntos propuestos por los prototipos de M1
+
+- **[Propuesta]** Las imágenes se decodifican al tamaño con que se muestran, en hilos de trabajo, a una caché con presupuesto de bytes y forma de cancelar.
+- **[Propuesta]** La función de audio nunca bloquea ni reserva memoria.
+- **[Propuesta]** Vídeo en Windows: Media Foundation con DXVA, NV12 a BGRA en la GPU, una textura compartida importada en `wgpu`
+  (Direct3D 12) y ordenada con una valla compartida (`docs/reports/m1-m3-video.md`).
 
 ## 19. Preguntas abiertas
 

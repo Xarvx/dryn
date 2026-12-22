@@ -27,7 +27,7 @@ Every document has a Spanish mirror in `docs/es/` (same file name).
 | `docs/i18n-spec.md` | Native multi-language support: catalogs, plurals, Studio section, CLI |
 | `docs/glossary.md` | Terms in English and Spanish |
 | `docs/roadmap.md` | Milestones, risks, Plan B and way of working |
-| `docs/m1-plan.md` | Plan of the M1 risk prototypes (awaiting owner approval) |
+| `docs/m1-plan.md` | Plan of the M1 risk prototypes (approved) |
 | `docs/icons-style.md` | Style guide for Studio icons (draft, reviewed by Xarvox per batch) |
 | `docs/reports/` | Reports of the M1 prototypes |
 | `docs/decisions/` | Decision records (one per important decision) |
@@ -48,6 +48,7 @@ Record: `docs/decisions/0001-license-zlib.md`.
 - Every `Cargo.toml` declares `license = "Zlib"`.
 - Allowed dependency licenses:
   Zlib, MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Unicode-3.0, CC0-1.0, BSL-1.0.
+- Font files only may also use OFL-1.1 (record 0008).
 - Ask Xarvox for approval before accepting MPL-2.0, LGPL, GPL, AGPL or licenses without SPDX.
 - Many dependencies require a notice in binaries. `dryn export` must include a
   third-party licenses file in every app (candidate: `cargo-about`).
@@ -195,6 +196,7 @@ Reasons:
   - The VM verifier checks that only sendable values cross threads.
 - **[Decided]** A DScript draft exists in `docs/dscript-spec.md`.
   - Indentation-based syntax. Every block opens with `:`.
+  - Identifiers may use Unicode (UAX #31) (record 0007).
   - No `;` and no block braces.
   - Real visibility: private by default, `pub(pkg)` and `pub`.
   - The compiler and the VM verifier enforce visibility.
@@ -221,6 +223,7 @@ Summary:
 - **[Decided]** Layout uses logical properties (`start`, `end`) and mirrors for right-to-left.
 - **[Decided]** Animations are interpolated in the engine, with no VM per frame.
 - **[Decided]** Accessibility by design: every widget declares its semantics.
+- **[Decided]** Low-power GPU by default and Direct3D 12 on Windows (record 0009).
 - **[Risk]** Text, IME and mobile keyboard. Build prototypes P1 to P6 before building on top.
 - Crate names are candidates. Compare them before choosing.
 
@@ -521,6 +524,10 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] Native i18n with a Translations section in Studio (record 0004).
 - [x] BSL-1.0 added to the allowed dependency licenses (record 0005).
 - [x] `symphonia` (MPL-2.0) allowed in experiments only (record 0006).
+- [x] DScript lexical rules and Unicode identifiers (record 0007).
+- [x] OFL-1.1 for fonts only (record 0008).
+- [x] Render defaults: low-power GPU, Direct3D 12 on Windows (record 0009).
+- [x] M2 starts while M1 stays open (record 0010).
 - [x] DScript execution: bytecode and own VM.
 - [x] Typing: static with inference.
 - [x] Async runtime and HTTP client: `tokio` and `reqwest`.

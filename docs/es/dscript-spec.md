@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: fbaef7c2985e22bc -->
+<!-- source: docs/dscript-spec.md | hash: 86a337f21017872c -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -55,6 +55,19 @@ Ruta sugerida en el repositorio: `docs/dscript-spec.md`.
   de traducción de Dryn (ver `i18n-spec.md`).
 
 **[Abierto]** Palabras clave en español como alias opcional.
+
+### Reglas precisas **[Decidido]** (registro 0007)
+
+1. La sangría es exactamente de 4 espacios por nivel. Un tabulador en el código es un error. Otro ancho es un error.
+2. Una línea que termina en `:` (sin contar un comentario final) abre un bloque. La siguiente línea lógica está exactamente un nivel más adentro.
+   Una línea que no abre un bloque no puede ir seguida de una más sangrada.
+3. Los saltos de línea dentro de `()`, `[]` y `{}` nunca terminan una sentencia. Fuera de ellos, una línea que termina en `,`, `+`, `and`
+   u `or` continúa en la siguiente. `-`, `*` y `/` no continúan una línea.
+4. Las líneas en blanco y las que solo tienen un comentario nunca afectan a la estructura.
+5. `{expr}` dentro de un texto puede contener textos anidados (hasta 64 niveles). Una llave literal se escribe `\{`.
+6. El texto con comillas triples conserva su contenido, tabuladores y saltos de línea sin cambios.
+7. Los identificadores siguen Unicode UAX #31 (más `_`) y se comparan tras normalizar a NFC.
+8. CRLF equivale a LF. Un `\r` suelto es un error. Una marca de orden de bytes inicial se ignora.
 
 ## 3. Variables y constantes
 

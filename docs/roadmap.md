@@ -120,6 +120,8 @@ Output:
 - Leak tests: no `ref type` stays alive without reason.
 - Demo: a console program of about 100 lines.
 
+Order change (record 0010): M2 started while M1 stays open for the prototypes that need hardware.
+
 ### M3 — Minimal desktop UI **[XL]**
 
 Tasks:

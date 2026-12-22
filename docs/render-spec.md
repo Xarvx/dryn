@@ -497,6 +497,16 @@ The development agent must make these small prototypes, in this order:
 Each prototype ends with a short report: what worked, what failed and what is recommended.
 If a prototype fails, the decision is reviewed before continuing.
 
+### Points fixed by the M1 prototypes
+
+- **[Decided]** (record 0009) The default adapter is the low-power GPU; a project setting asks for high performance.
+- **[Decided]** (record 0009) On Windows the default `wgpu` backend is Direct3D 12.
+- **[Decided]** (record 0009) Virtual lists may cost about 12 bytes of memory per row.
+- **[Decided]** (record 0008) The default font may use the SIL OFL 1.1.
+- **[Proposal]** Virtual lists anchor the first visible row when the measured heights above it change.
+- **[Proposal]** Left and Right move the caret in visual order in bidirectional text.
+- **[Proposal]** The text field highlights the segment the IME is converting.
+
 ## 17. Open questions
 
 - [ ] Vector drawing library (`vello`, `lyon`, own).

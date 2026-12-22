@@ -54,6 +54,19 @@ Repository path: `docs/dscript-spec.md`.
 
 **[Open]** Spanish keywords as an optional alias.
 
+### Precise rules **[Decided]** (record 0007)
+
+1. Indentation is exactly 4 spaces per level. A tab in code is an error. Any other width is an error.
+2. A line ending in `:` (ignoring a trailing comment) opens a block. The next logical line is exactly one level deeper.
+   A line that does not open a block cannot be followed by a deeper line.
+3. Newlines inside `()`, `[]` and `{}` never end a statement. Outside brackets, a line ending in `,`, `+`, `and`
+   or `or` continues on the next line. `-`, `*` and `/` do not continue a line.
+4. Blank lines and comment-only lines never affect layout.
+5. `{expr}` inside text may contain nested text (up to 64 levels). A literal brace is written `\{`.
+6. Triple-quoted text keeps its content, tabs and newlines unchanged.
+7. Identifiers follow Unicode UAX #31 (plus `_`) and are compared after NFC normalization.
+8. CRLF equals LF. A lone `\r` is an error. A leading byte order mark is skipped.
+
 ## 3. Variables and constants
 
 ```
