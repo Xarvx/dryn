@@ -22,7 +22,9 @@ fn secret() -> Int:
 
 fn program() -> Program {
     let main = "import lib\nprint(lib.open())\nref type Mine:\n    x = 0\n    drop:\n        print(1)\nlet m = Mine()\n";
-    compile_program("main", parse(main).unwrap(), None, |_| Ok(LIB.to_owned())).unwrap()
+    compile_program("main", parse(main).unwrap(), None, |_| Ok(LIB.to_owned()))
+        .unwrap()
+        .program
 }
 
 fn function(p: &Program, name: &str) -> u32 {
@@ -117,7 +119,9 @@ fn components_and_handlers_are_checked() {
             on click: n += 1
 fn other(): print(1)
 ";
-    let good = compile_program("main", parse(src).unwrap(), None, |_| Err(String::new())).unwrap();
+    let good = compile_program("main", parse(src).unwrap(), None, |_| Err(String::new()))
+        .unwrap()
+        .program;
     assert_eq!(verify(&good), Ok(()));
 
     let mut p = good.clone();

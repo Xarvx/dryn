@@ -44,7 +44,8 @@ fn run(main: &str, files: &[(&str, &str)]) -> Result<String, (&'static str, Stri
             .map(|(_, source)| (*source).to_owned())
             .ok_or_else(|| "no such file".to_owned())
     })
-    .map_err(|e| (e.diagnostic.code, e.file))?;
+    .map_err(|e| (e.diagnostic.code, e.file))?
+    .program;
     let mut out = Vec::new();
     dryn_vm::run(&program, &mut out)
         .map_err(|e| (e.code, program.files[e.file as usize].clone()))?;

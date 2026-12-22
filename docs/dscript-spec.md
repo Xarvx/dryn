@@ -620,6 +620,17 @@ pub component Counter:
 - `on event:` defines a handler.
 - A component is used like a widget: `Counter`.
 
+### Text fields **[Decided]** (record 0020)
+
+```
+TextField value = name label = "Name" placeholder = "Your name":
+    on change new: name = new
+```
+
+- `value` is the text it shows. Each edit runs `on change` with the new text.
+- `label` is its name for screen readers. It does not show. Without it, the compiler gives the warning `W0002`.
+- `placeholder` is the hint it shows while it is empty. It does not replace `label`.
+
 ### Properties and derived data
 
 ```

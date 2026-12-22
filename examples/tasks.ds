@@ -13,7 +13,7 @@ pub component Tasks:
         Column gap = 12 padding = 24:
             Text "Tareas: {tasks.len()}" lang = "es"
             Row gap = 8:
-                TextField value = draft grow = 1 lang = "es":
+                TextField value = draft label = "Tarea nueva" placeholder = "Escribe una tarea" grow = 1 lang = "es":
                     on change new: draft = new
                 Button "Agregar" lang = "es":
                     on click: add()

@@ -39,6 +39,8 @@ pub struct Element<M> {
     pub(crate) color: Color,
     pub(crate) background: Option<(Color, f32)>,
     pub(crate) lang: Option<String>,
+    pub(crate) label: Option<String>,
+    pub(crate) placeholder: Option<String>,
 }
 
 fn element<M>(kind: Kind<M>, style: Style) -> Element<M> {
@@ -49,6 +51,8 @@ fn element<M>(kind: Kind<M>, style: Style) -> Element<M> {
         color: INK,
         background: None,
         lang: None,
+        label: None,
+        placeholder: None,
     }
 }
 
@@ -149,6 +153,20 @@ impl<M> Element<M> {
     #[must_use]
     pub fn lang(mut self, lang: impl Into<String>) -> Self {
         self.lang = Some(lang.into());
+        self
+    }
+
+    /// The name of a field for screen readers. It does not show.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// What a field shows while it is empty.
+    #[must_use]
+    pub fn placeholder(mut self, words: impl Into<String>) -> Self {
+        self.placeholder = Some(words.into());
         self
     }
 

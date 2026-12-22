@@ -111,6 +111,8 @@ fn element(node: &Node) -> Element<Message> {
     for (property, value) in &node.properties {
         made = match property {
             Property::Value => made,
+            Property::Label => made.label(words(value)),
+            Property::Placeholder => made.placeholder(words(value)),
             Property::Lang => made.lang(words(value)),
             Property::Gap => made.gap(number(value)),
             Property::Padding => {

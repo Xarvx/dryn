@@ -260,7 +260,9 @@ fn printing_a_component_keeps_its_tree() {
 /// Two files: `cards` and an entry that uses it.
 fn program(cards: &str, main: &str, app: Option<&str>) -> Result<Program, &'static str> {
     let main = parse(main).map_err(|e| e.code)?;
-    compile_program("main", main, app, |_| Ok(cards.to_owned())).map_err(|e| e.diagnostic.code)
+    compile_program("main", main, app, |_| Ok(cards.to_owned()))
+        .map(|compiled| compiled.program)
+        .map_err(|e| e.diagnostic.code)
 }
 
 fn open(program: Program, out: &mut Vec<u8>) -> ProgramApp<'_> {
@@ -504,6 +506,9 @@ fn a_field_edits_a_state() {
     click(&mut app, "Agregar");
     assert_eq!(value(&app).as_deref(), Some(""));
     assert!(names(&app).contains(&"Comprar pan".to_owned()));
+    let field = app.semantics().iter().find(|s| s.value.is_some()).unwrap();
+    assert_eq!(field.name, "Tarea nueva");
+    assert_eq!(field.placeholder.as_deref(), Some("Escribe una tarea"));
     // An empty task is not added.
     let count = names(&app).len();
     click(&mut app, "Agregar");
@@ -547,6 +552,9 @@ fn each_field_of_a_loop_knows_which_one_it_is() {
 fn mistakes_with_fields_have_codes() {
     for (view, expected) in [
         ("TextField value = s:\n    on change v: s = v", "none"),
+        ("TextField value = s label = 1", "E0203"),
+        ("Text s label = s", "E0401"),
+        ("Button s placeholder = s", "E0401"),
         ("TextField", "E0401"),
         ("TextField s", "E0401"),
         ("TextField value = 1", "E0203"),
@@ -562,4 +570,28 @@ fn mistakes_with_fields_have_codes() {
             "{view}"
         );
     }
+}
+
+#[test]
+fn a_field_without_a_label_is_a_warning() {
+    let cards = "pub component Card:
+    view:
+        Column:
+            TextField value = \"a\" label = \"A\"
+            TextField value = \"b\"
+";
+    let main = "import cards\npub component App:\n    view:\n        cards.Card\n";
+    let main = parse(main).unwrap();
+    let compiled = compile_program("main", main, None, |_| Ok(cards.to_owned())).unwrap();
+    let [warning] = compiled.warnings.as_slice() else {
+        panic!("{:?}", compiled.warnings);
+    };
+    assert_eq!(
+        (warning.file.as_str(), warning.diagnostic.pos.line),
+        ("cards", 5)
+    );
+    assert!(
+        warning.to_string().starts_with("warning[W0002] 5:"),
+        "{warning}"
+    );
 }

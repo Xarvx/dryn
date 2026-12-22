@@ -9,10 +9,10 @@ use std::fmt;
 use crate::ast::Pos;
 use crate::lexer::{ErrorKind, LexError};
 
-/// Something wrong in the source.
+/// Something wrong in the source: an error, or a warning that does not stop the compiler.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
-    /// Stable code such as `E0101`.
+    /// Stable code such as `E0101`. Those of warnings begin with `W`.
     pub code: &'static str,
     /// Where.
     pub pos: Pos,
@@ -24,9 +24,14 @@ pub struct Diagnostic {
 
 impl fmt::Display for Diagnostic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = if self.code.starts_with('W') {
+            "warning"
+        } else {
+            "error"
+        };
         write!(
             f,
-            "error[{}] {}:{}: {}",
+            "{kind}[{}] {}:{}: {}",
             self.code, self.pos.line, self.pos.col, self.message
         )?;
         if let Some(help) = self.help {

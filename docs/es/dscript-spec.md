@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: 0736b803308de89b -->
+<!-- source: docs/dscript-spec.md | hash: eeaac8113c94e7b5 -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -621,6 +621,17 @@ pub component Counter:
 - Las propiedades usan `nombre = valor`.
 - `on evento:` define un manejador.
 - Un componente se usa como un widget: `Counter`.
+
+### Campos de texto **[Decidido]** (registro 0020)
+
+```
+TextField value = name label = "Name" placeholder = "Your name":
+    on change new: name = new
+```
+
+- `value` es el texto que muestra. Cada edición ejecuta `on change` con el texto nuevo.
+- `label` es su nombre para los lectores de pantalla. No se ve. Sin él, el compilador da el aviso `W0002`.
+- `placeholder` es la pista que muestra mientras está vacío. No sustituye a `label`.
 
 ### Propiedades y datos derivados
 

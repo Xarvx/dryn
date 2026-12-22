@@ -81,7 +81,8 @@ impl Built {
     }
 }
 
-/// Parses and compiles a file and what it imports. The error says which file it is in.
+/// Parses and compiles a file and what it imports, and shows the warnings. The error says
+/// which file it is in.
 fn build(entry: &Entry) -> Result<Built, String> {
     let path = &entry.path;
     let src = read(path).map_err(|e| format!("{path}: {e}"))?;
@@ -95,10 +96,14 @@ fn build(entry: &Entry) -> Result<Built, String> {
         }
     };
     let app = entry.component.as_deref();
-    let program = dryn_dscript::compile_program(&entry.module, module, app, |module| {
+    let compiled = dryn_dscript::compile_program(&entry.module, module, app, |module| {
         load_module(root, module)
     })
     .map_err(|e| format!("{}: {e}", shown(&e.file)))?;
+    for warning in &compiled.warnings {
+        eprintln!("{}: {warning}", shown(&warning.file));
+    }
+    let program = compiled.program;
     let files = program.files.iter().map(|m| shown(m)).collect();
     Ok(Built {
         program,

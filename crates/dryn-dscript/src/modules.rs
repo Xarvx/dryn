@@ -16,7 +16,7 @@ use crate::parser::parse;
 /// Most files one program may have.
 const MAX_FILES: usize = 1024;
 
-/// An error and the module it is in.
+/// An error or a warning, and the module it is in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileError {
     /// Dotted module name.
@@ -33,6 +33,15 @@ impl std::fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
+/// A program that compiled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Compiled {
+    /// The bytecode.
+    pub program: Program,
+    /// What should be better but does not stop it, in the order it was found.
+    pub warnings: Vec<FileError>,
+}
+
 /// Compiles `entry`, named `entry_name`, and every module it imports, directly or not.
 ///
 /// `component` names the component of the entry file that is the app. Without it, the app is
@@ -48,7 +57,7 @@ pub fn compile_program(
     entry: Module,
     component: Option<&str>,
     mut load: impl FnMut(&str) -> Result<String, String>,
-) -> Result<Program, FileError> {
+) -> Result<Compiled, FileError> {
     let mut files: Vec<(String, Module)> = vec![(entry_name.to_owned(), entry)];
     let mut waiting = VecDeque::from([0]);
     while let Some(from) = waiting.pop_front() {
@@ -93,8 +102,13 @@ pub fn compile_program(
         .iter()
         .map(|(name, module)| Unit { name, module })
         .collect();
-    compile_units(&units, component).map_err(|(index, diagnostic)| FileError {
+    let place = |(index, diagnostic): (usize, Diagnostic)| FileError {
         file: files[index].0.clone(),
         diagnostic,
+    };
+    let (program, warnings) = compile_units(&units, component).map_err(place)?;
+    Ok(Compiled {
+        program,
+        warnings: warnings.into_iter().map(place).collect(),
     })
 }

@@ -8,7 +8,7 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
 - `dryn-layout`: rows and columns over `taffy`, with `start` and `end`, mirrored for right-to-left.
 - `dryn-ui`: `text`, `button`, `row` and `column`; state and messages; clicks, hover, keyboard focus (Tab, Shift+Tab, Enter, Space) and a semantic tree with `lang`.
-- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Properties: `value`, `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Properties: `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
 - Text editing, one line: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text, and text being composed by an input method, with the part being converted underlined thicker.
 - `dryn-render`: clipping to a rectangle, on both backends.
@@ -79,6 +79,6 @@ Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It i
 
 `let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextArea`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
 
-In a text field: a name for screen readers and a hint when it is empty, which the specification does not define; double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
+In a text field: double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
 
 `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.

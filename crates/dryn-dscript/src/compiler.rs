@@ -202,6 +202,7 @@ struct Tables<'a> {
     handlers: Vec<Code>,
     /// Index of the first handler.
     first_handler: usize,
+    warnings: Vec<Placed>,
 }
 
 #[derive(Debug, Clone)]
@@ -354,7 +355,8 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// Checks a parsed module and compiles it to bytecode.
+/// Checks a parsed module and compiles it to bytecode, without its warnings:
+/// [`compile_program`](crate::compile_program) gives them.
 ///
 /// # Errors
 ///
@@ -368,17 +370,23 @@ pub fn compile(module: &Module) -> Res<Program> {
         }],
         None,
     )
+    .map(|(program, _)| program)
     .map_err(|(_, diagnostic)| diagnostic)
 }
 
-/// Compiles the entry file (first) and everything it imports. An error comes with the index
-/// of the file it is in.
+/// A diagnostic and the index of the file it is in.
+type Placed = (usize, Diagnostic);
+
+/// Compiles the entry file (first) and everything it imports.
 pub(crate) fn compile_units(
     units: &[Unit<'_>],
     entry: Option<&str>,
-) -> Result<Program, (usize, Diagnostic)> {
+) -> Result<(Program, Vec<Placed>), Placed> {
     let mut t = Tables::default();
-    link(&mut t, units, entry).map_err(|e| (t.current, e))
+    match link(&mut t, units, entry) {
+        Ok(program) => Ok((program, t.warnings)),
+        Err(e) => Err((t.current, e)),
+    }
 }
 
 fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<Program> {

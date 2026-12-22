@@ -20,7 +20,11 @@ enum Message {
 /// The first field keeps no digits. A button appears before it.
 fn view(name: &String) -> Element<Message> {
     let clear = (!name.is_empty()).then(|| button("Borrar", Message::Clear));
-    let field = |value: &str| text_field(value, |v| Message::Name(v.to_owned()));
+    let field = |value: &str| {
+        text_field(value, |v| Message::Name(v.to_owned()))
+            .label("Nombre")
+            .placeholder("Escribe")
+    };
     column(clear.into_iter().chain([field(name), field("fijo")]))
 }
 
@@ -190,4 +194,30 @@ fn right_to_left_apps_write_from_the_right() {
     ui.draw(300, 200, 1.0);
     let area = field(&ui).area;
     assert!(ui.caret().unwrap().x > area.x + area.width / 2.0);
+}
+
+#[test]
+fn an_empty_field_shows_its_placeholder() {
+    let mut ui = form("", Direction::LeftToRight);
+    let letters = |ui: &mut Form| {
+        let list = ui.draw(300, 200, 1.0);
+        let glyphs = list.items.iter().filter(|i| matches!(i, Item::Glyph(_)));
+        // The other field says `fijo`, where `fi` is one glyph.
+        glyphs.count() - 3
+    };
+    assert_eq!(letters(&mut ui), "Escribe".len());
+    assert_eq!(field(&ui).name, "Nombre");
+    assert_eq!(field(&ui).placeholder.as_deref(), Some("Escribe"));
+    // It stays with the keyboard on the field, until there is something to show.
+    press(&mut ui, 50.0);
+    assert_eq!(letters(&mut ui), "Escribe".len());
+    ui.event(Event::Compose {
+        text: "ab".to_owned(),
+        part: None,
+    });
+    assert_eq!(letters(&mut ui), 2);
+    kind(&mut ui, "a");
+    ui.event(Event::Text("b".to_owned()));
+    // The button `Borrar` appears too.
+    assert_eq!(letters(&mut ui), 2 + "Borrar".len());
 }

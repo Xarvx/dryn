@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 38f983576ffecfb3 -->
+<!-- source: docs/reports/m3-progress.md | hash: 5c062e89aa9d8b12 -->
 
 # Avance de M3
 
@@ -10,7 +10,7 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - `dryn-text`: da forma, parte líneas y mide texto con la Noto Sans incluida (OFL, con la licencia junto a la fuente). Los dos modos dibujan las letras; la GPU las guarda en una textura.
 - `dryn-layout`: filas y columnas sobre `taffy`, con `start` y `end`, invertidas para derecha a izquierda.
 - `dryn-ui`: `text`, `button`, `row` y `column`; estado y mensajes; clics, resaltado, foco de teclado (Tab, Mayús+Tab, Enter, Espacio) y un árbol semántico con `lang`.
-- DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Propiedades: `value`, `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Propiedades: `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando hay un componente. En un proyecto lee `entry` y `name` de `dryn.toml`.
 - Edición de texto, una línea: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo, y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
@@ -81,6 +81,6 @@ Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No
 
 `let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `TextArea`, `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
 
-En un campo de texto: un nombre para los lectores de pantalla y una pista cuando está vacío, que la especificación no define; doble clic, Mayús y clic, y el menú contextual. El portapapeles del sistema, los atajos con Control y un método de entrada real **no** se han probado en la ventana nueva: las pruebas los cubren solo sin el sistema.
+En un campo de texto: doble clic, Mayús y clic, y el menú contextual. El portapapeles del sistema, los atajos con Control y un método de entrada real **no** se han probado en la ventana nueva: las pruebas los cubren solo sin el sistema.
 
 `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.

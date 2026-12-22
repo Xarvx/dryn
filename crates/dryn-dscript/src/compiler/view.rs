@@ -13,6 +13,7 @@ use super::{
 use crate::ast::{
     self, Block, Expr, ExprKind, Function, Member, MemberKind, Pos, StmtKind, Visibility,
 };
+use crate::error::Diagnostic;
 
 /// Widgets of the design (section 11 of `docs/render-spec.md`) that arrive later.
 const LATER_WIDGETS: &[&str] = &[
@@ -51,6 +52,8 @@ fn property(widget: Widget, name: &str) -> Option<(Property, Accepts)> {
     let group = matches!(widget, Widget::Row | Widget::Column);
     Some(match name {
         "value" if widget == Widget::TextField => (Property::Value, Accepts::Text),
+        "label" if widget == Widget::TextField => (Property::Label, Accepts::Text),
+        "placeholder" if widget == Widget::TextField => (Property::Placeholder, Accepts::Text),
         "padding" => (Property::Padding, Accepts::Number),
         "width" => (Property::Width, Accepts::Number),
         "height" => (Property::Height, Accepts::Number),
@@ -297,6 +300,15 @@ impl<'a> Tables<'a> {
                 return error(p.pos, "E0201", format!("`{}` repeats", p.name), None);
             }
             self.property(b, name, widget, p)?;
+        }
+        if field && !properties.iter().any(|p| p.name == "label") {
+            let warning = Diagnostic {
+                code: "W0002",
+                pos,
+                message: "a screen reader cannot say what this `TextField` is for".to_owned(),
+                help: Some("add its name: `label = \"Name\"`"),
+            };
+            self.warnings.push((self.current, warning));
         }
         let mut events: Vec<&str> = Vec::new();
         let mark = b.next;

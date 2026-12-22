@@ -12,6 +12,6 @@ pub mod printer;
 
 pub use compiler::compile;
 pub use error::Diagnostic;
-pub use modules::{FileError, compile_program};
+pub use modules::{Compiled, FileError, compile_program};
 pub use parser::parse;
 pub use printer::to_source;

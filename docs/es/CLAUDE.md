@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: fbe98ef4c9671462 -->
+<!-- source: CLAUDE.md | hash: e888cd36fd6161ac -->
 
 # Dryn
 
@@ -555,6 +555,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] Bibliotecas de dibujo, texto y ventanas para escritorio (registro 0017).
 - [x] La GPU dibuja por defecto; meta de memoria de 150 MB (registro 0018).
 - [x] Un componente avisa a su padre con `event` y `emit` (registro 0019).
+- [x] `label` y `placeholder` de un campo de texto (registro 0020).
 - [ ] Cómo lleva un valor un evento de un componente.
 - [ ] Nombre del ajuste de proyecto que elige la CPU.
 - [ ] Soporte real de IME y teclado móvil (riesgo alto).

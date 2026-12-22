@@ -20,6 +20,8 @@ const EDGE_COLOR: Color = Color::rgb(156, 163, 175);
 const FIELD_WIDTH: f32 = 200.0;
 /// Width of the text cursor.
 const CARET: f32 = 1.5;
+/// Dark enough to read on white.
+const PLACEHOLDER_COLOR: Color = Color::rgb(107, 114, 128);
 const SELECTION: Color = Color::rgb(191, 215, 254);
 
 /// What a widget is, for screen readers.
@@ -42,6 +44,8 @@ pub struct Semantic {
     pub name: String,
     /// The text inside, if it is to edit.
     pub value: Option<String>,
+    /// What it shows while it is empty.
+    pub placeholder: Option<String>,
     /// Its language, if the widget sets one.
     pub lang: Option<String>,
     /// Where it is, in physical pixels.
@@ -459,7 +463,8 @@ where
                         change: change.clone(),
                     },
                 });
-                self.describe(Role::TextField, "", element, area, focused);
+                let name = element.label.as_deref().unwrap_or_default();
+                self.describe(Role::TextField, name, element, area, focused);
                 if let Some(last) = self.semantics.last_mut() {
                     last.value = Some(value.clone());
                 }
@@ -514,6 +519,15 @@ where
         };
 
         let direction = self.direction;
+        let composing = focused && self.editing.as_ref().is_some_and(|e| e.compose.is_some());
+        if value.is_empty()
+            && !composing
+            && let Some(words) = &element.placeholder
+        {
+            let line = self.text.line(words, size).layout;
+            let left = origin(inner, line.width, 0.0, direction);
+            glyphs(line.glyphs, left, top, PLACEHOLDER_COLOR, painting.list);
+        }
         let line = if focused && let Some(editing) = &mut self.editing {
             editing.editor.sync(value);
             let (shown, selected, composed, caret) = editing.shown();
@@ -582,6 +596,7 @@ where
             role,
             name: name.to_owned(),
             value: None,
+            placeholder: element.placeholder.clone(),
             lang: element.lang.clone(),
             area,
             focused,

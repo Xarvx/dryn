@@ -351,6 +351,10 @@ pub enum Widget {
 pub enum Property {
     /// The text a widget shows, or that a field edits.
     Value,
+    /// Its name for screen readers.
+    Label,
+    /// What an empty field shows.
+    Placeholder,
     /// Its language, as a BCP 47 tag.
     Lang,
     /// Space between children.
