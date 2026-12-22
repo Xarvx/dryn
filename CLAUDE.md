@@ -530,6 +530,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] Render defaults: low-power GPU, Direct3D 12 on Windows (record 0009).
 - [x] M2 starts while M1 stays open (record 0010).
 - [x] `not`, `print` and a register VM (record 0011).
+- [x] The length of a list is `len()` (record 0012).
 - [x] DScript execution: bytecode and own VM.
 - [x] Typing: static with inference.
 - [x] Async runtime and HTTP client: `tokio` and `reqwest`.

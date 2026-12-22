@@ -161,3 +161,13 @@ fn very_deep_values_do_not_overflow() {
         "true",
     );
 }
+
+#[test]
+fn list_length() {
+    prints(
+        "var l: List[Int] = []\nprint(l.len())\nfor i in 0..3: l.push(i)\nprint(\"{l.len()} {l[l.len() - 1]} {[[1, 2]][0].len()}\")\n",
+        "0|3 2 2",
+    );
+    fails("let t = \"ab\"\nprint(t.len())\n", "E0203");
+    fails("print([1].len(2))\n", "E0216");
+}

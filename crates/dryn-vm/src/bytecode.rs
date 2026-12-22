@@ -158,6 +158,13 @@ pub enum Instr {
         /// What to read.
         step: Step,
     },
+    /// `dst` = number of elements of `list`.
+    Len {
+        /// Destination.
+        dst: Reg,
+        /// List.
+        list: Reg,
+    },
     /// `dst` = whether `index` has reached the length of `list`.
     AtEnd {
         /// Destination.

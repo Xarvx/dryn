@@ -1347,6 +1347,11 @@ impl<'a> Tables<'a> {
         callee: &'a Expr,
         args: &'a [Arg],
     ) -> Res<(Reg, Ty)> {
+        if let ExprKind::Member(target, method) = &callee.kind
+            && method == "len"
+        {
+            return self.len(b, pos, target, args);
+        }
         let ExprKind::Name(name) = &callee.kind else {
             return match &callee.kind {
                 ExprKind::Member(_, m) if m == "push" => {
@@ -1410,6 +1415,20 @@ impl<'a> Tables<'a> {
             argc: count(wanted.len()),
         });
         Ok((dst, ret))
+    }
+
+    /// `list.len()`
+    fn len(&mut self, b: &mut Body, pos: Pos, target: &'a Expr, args: &[Arg]) -> Res<(Reg, Ty)> {
+        let (list, ty) = self.expr(b, target, None)?;
+        if !matches!(ty, Ty::List(_)) {
+            return error(target.pos, "E0203", "only a list has `len`", None);
+        }
+        if !args.is_empty() {
+            return error(pos, "E0216", "`len` takes no values", None);
+        }
+        let dst = Self::register(b, pos, 1)?;
+        b.emit(Instr::Len { dst, list });
+        Ok((dst, Ty::Int))
     }
 
     /// Places the arguments of a call or constructor in consecutive registers, in order.

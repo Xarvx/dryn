@@ -6,7 +6,7 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 102 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 103 tests pass.
 
 `dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum` and `type` (fields only).
 
@@ -30,8 +30,4 @@ Date: 2026-12-22. Status: **in progress.**
 | `+` with `Text` | Not allowed; use `"{a}{b}"` |
 | `for` over a list | Walks the list as it was when the loop began |
 | Printing a list or a `type` | Not allowed yet |
-| Features of later milestones | `component`, `async` and the like give error `E0102` |
-
-## Questions for Xarvox
-
-The specification does not say how to ask a list for its length. Proposal: `items.len()`.
+| Features of later milestones | `component`, `async` and the like give error `E0103` |

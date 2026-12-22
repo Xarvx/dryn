@@ -143,6 +143,7 @@ else:
 
 - `not x` negates a `Bool`. It binds looser than comparisons and tighter than `and`. **[Decided]** (record 0011)
 - A `choice` case with data is matched with `name(a, b):`. **[Decided]** (record 0011)
+- `items.len()` gives the number of elements of a list, as an `Int`. **[Decided]** (record 0012)
 - `print(value)` writes one line to the console. **[Decided]** (record 0011)
 - Escapes in text: `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}`. **[Decided]** (record 0011)
 

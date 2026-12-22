@@ -222,6 +222,13 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
             let v = child(frame, frame.get(*obj)?, *step)?.clone();
             frame.set(*dst, v)?;
         }
+        Instr::Len { dst, list } => {
+            let Value::List(items) = frame.get(*list)? else {
+                return Err(bad());
+            };
+            let len = i64::try_from(items.0.len()).map_err(|_| overflow())?;
+            frame.set(*dst, Value::Int(len))?;
+        }
         Instr::AtEnd { dst, list, index } => {
             let (Value::List(items), Value::Int(i)) = (frame.get(*list)?, frame.get(*index)?)
             else {
