@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 0267fdbdbe17e769 -->
+<!-- source: docs/reports/m3-progress.md | hash: a953ede928d2066f -->
 
 # Avance de M3
 
@@ -10,13 +10,15 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - `dryn-text`: da forma, parte líneas y mide texto con la Noto Sans incluida (OFL, con la licencia junto a la fuente). Los dos modos dibujan las letras; la GPU las guarda en una textura.
 - `dryn-layout`: filas y columnas sobre `taffy`, con `start` y `end`, invertidas para derecha a izquierda.
 - `dryn-ui`: `text`, `button`, `row` y `column`; estado y mensajes; clics, resaltado, foco de teclado (Tab, Mayús+Tab, Enter, Espacio) y un árbol semántico con `lang`.
-- DScript: `component`, `state`, funciones del componente, `view`, `if` y `for` en la vista, y `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Propiedades: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
-- `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando el archivo de entrada tiene un `pub component`.
+- DScript: `component`, `prop`, `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, y `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Propiedades: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando hay un componente. En un proyecto lee `entry` y `name` de `dryn.toml`.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
 ```powershell
 cargo run --release -p dryn-cli -- run examples/counter.ds
 ```
+
+Varios contadores, cada uno un componente con su propio estado: `cargo run --release -p dryn-cli -- run examples/counters`.
 
 La misma demo escrita en Rust es `cargo run --release -p dryn-ui --example counter`; añade `-- --cpu` para dibujar con la CPU.
 
@@ -24,13 +26,16 @@ La misma demo escrita en Rust es `cargo run --release -p dryn-ui --example count
 
 `docs/dscript-spec.md` no las dice; esperan aprobación:
 
-- Cuando se ejecuta un archivo suelto, la app es su único `pub component`. Dos son un error (`E0405`).
+- Si `entry` no nombra un componente, la app es el único `pub component` del archivo. Dos son un error (`E0405`).
+- `entry = "main"`, sin componente, sigue siendo válido para un programa de consola.
+- La app no puede tener `prop` (`E0409`): nadie le daría un valor.
+- Un componente no puede cambiar sus `prop`.
+- Un componente conserva su estado mientras se muestre en el mismo sitio. En un `for`, el sitio es su posición: quitar el primer elemento mueve los estados. Una forma de dar una clave a cada uno está **[Abierto]**.
+- Si `name` tiene varios idiomas, el título usa el `default` de `[i18n]`.
 - Una vista tiene un solo widget arriba del todo (`E0404`).
 - Una vista no puede cambiar el estado, ni siquiera a través de una función (`E0406`).
 - Un componente no escribe `self`: usa sus estados y funciones por su nombre.
 - Un error en ejecución cierra la app y muestra el error.
-
-**Diferencia con la especificación:** en un proyecto, `docs/tooling-spec.md` nombra la app en `dryn.toml` (`entry = "main.Notepad"`). `dryn run` todavía no lo lee y usa la regla anterior; el título de la ventana tampoco usa el `name` del proyecto.
 
 ## Medidas
 
@@ -58,4 +63,4 @@ El Contador en DScript, probado también con clics y teclas en una ventana real 
 
 ## Sin hacer
 
-`prop`, `let`, `watch` y `view on` en componentes, y componentes dentro de otros; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `TextField`, `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, los emoji en color no se dibujan y todavía no hay edición de texto ni IME. `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.
+`let`, `watch` y `view on` en componentes; una forma de que un componente avise a su padre de que algo pasó, que `docs/dscript-spec.md` no define; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `TextField`, `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, los emoji en color no se dibujan y todavía no hay edición de texto ni IME. `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.

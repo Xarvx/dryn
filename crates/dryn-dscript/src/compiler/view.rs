@@ -133,14 +133,15 @@ impl<'a> Tables<'a> {
         id: usize,
     ) -> Res<Code> {
         let pos = source.pos;
-        let states: Vec<(Ty, Option<&'a Expr>)> = self.records[id]
+        let fields: Vec<(Ty, Option<&'a Expr>, bool)> = self.records[id]
             .fields
             .iter()
-            .map(|f| (f.ty.clone(), f.default))
+            .map(|f| (f.ty.clone(), f.default, f.prop))
             .collect();
-        let start = Self::register(&mut b, pos, count(states.len()))?;
-        for (dst, (ty, value)) in (start..).zip(&states) {
-            if let Some(value) = value {
+        // The props arrive in the first registers.
+        let start = Self::register(&mut b, pos, count(fields.len()))?;
+        for (dst, (ty, value, prop)) in (start..).zip(&fields) {
+            if let (Some(value), false) = (value, prop) {
                 b.line = value.pos.line;
                 let (src, _) = self.constant_expr(&mut b, value, Some(ty))?;
                 b.emit(Instr::Move { dst, src });
@@ -151,11 +152,15 @@ impl<'a> Tables<'a> {
         b.emit(Instr::New {
             dst,
             start,
-            count: count(states.len()),
+            count: count(fields.len()),
             class: self.records[id].class.unwrap_or_default(),
         });
         b.emit(Instr::Return { src: Some(dst) });
-        Ok(b.finish(&source.name, source.module, Header::default()))
+        let header = Header {
+            params: count(fields.iter().filter(|(_, _, prop)| *prop).count()),
+            ..Header::default()
+        };
+        Ok(b.finish(&source.name, source.module, header))
     }
 
     /// Building a view must not change the state it shows, not even through a function.
@@ -215,8 +220,8 @@ impl<'a> Tables<'a> {
                 return unsupported(pos, &format!("the widget `{name}`"));
             }
             _ => {
-                if let Some((super::Item::Component(_), _)) = self.lookup(pos, name)? {
-                    return unsupported(pos, "a component inside another");
+                if let Some((super::Item::Component(id), _)) = self.lookup(pos, name)? {
+                    return self.child(b, pos, id, value, properties, body);
                 }
                 return error(pos, "E0401", format!("unknown widget `{name}`"), None);
             }
@@ -274,6 +279,47 @@ impl<'a> Tables<'a> {
             b.next = mark;
         }
         b.emit(Instr::Close);
+        Ok(())
+    }
+
+    /// A component used inside another. Its props are its only properties.
+    fn child(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        id: usize,
+        value: Option<&'a Expr>,
+        properties: &'a [ast::Property],
+        body: Option<&'a Block>,
+    ) -> Res<()> {
+        let record = &self.records[id];
+        let (name, home) = (record.name.clone(), record.module);
+        if let Some(value) = value {
+            let message = format!("give `{name}` its values by name");
+            return error(value.pos, "E0401", message, Some("write `name = value`"));
+        }
+        if body.is_some() {
+            return unsupported(pos, "putting something inside a component");
+        }
+        let inside = b.self_type == Some(id);
+        let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = record
+            .fields
+            .iter()
+            .filter(|f| f.prop)
+            .map(|f| (f.name, f.ty.clone(), f.default, f.public || inside))
+            .collect();
+        let component = record.component.unwrap_or_default();
+        let given: Vec<(Option<&str>, &'a Expr)> = properties
+            .iter()
+            .map(|p| (Some(p.name.as_str()), &p.value))
+            .collect();
+        let args = self.arguments(b, pos, &name, home, &given, &wanted)?;
+        b.line = pos.line;
+        b.emit(Instr::Child {
+            component,
+            args,
+            count: count(wanted.len()),
+        });
         Ok(())
     }
 

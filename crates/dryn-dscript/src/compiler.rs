@@ -50,6 +50,8 @@ struct FieldInfo<'a> {
     public: bool,
     /// Stored as a `weak` reference; `ty` is then optional.
     weak: bool,
+    /// A `prop`, which only the user of the component gives.
+    prop: bool,
 }
 
 /// A top-level name.
@@ -95,6 +97,8 @@ struct RecordInfo<'a> {
     fields: Vec<FieldInfo<'a>>,
     /// Class index of a `ref type`.
     class: Option<u32>,
+    /// Index of a component.
+    component: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
@@ -188,6 +192,7 @@ struct Tables<'a> {
     constant_context: bool,
     methods: HashMap<(usize, &'a str), MethodInfo>,
     classes: Vec<Class>,
+    components: Vec<Component>,
     /// By function index.
     effects: HashMap<usize, Effects>,
     /// Event handlers, which come after every other function.
@@ -353,21 +358,27 @@ fn count(n: usize) -> u32 {
 /// Returns the first [`Diagnostic`] found: an unknown name, a type that does not match, or a
 /// part of the language that is not implemented yet.
 pub fn compile(module: &Module) -> Res<Program> {
-    compile_units(&[Unit {
-        name: "main",
-        module,
-    }])
+    compile_units(
+        &[Unit {
+            name: "main",
+            module,
+        }],
+        None,
+    )
     .map_err(|(_, diagnostic)| diagnostic)
 }
 
 /// Compiles the entry file (first) and everything it imports. An error comes with the index
 /// of the file it is in.
-pub(crate) fn compile_units(units: &[Unit<'_>]) -> Result<Program, (usize, Diagnostic)> {
+pub(crate) fn compile_units(
+    units: &[Unit<'_>],
+    entry: Option<&str>,
+) -> Result<Program, (usize, Diagnostic)> {
     let mut t = Tables::default();
-    link(&mut t, units).map_err(|e| (t.current, e))
+    link(&mut t, units, entry).map_err(|e| (t.current, e))
 }
 
-fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
+fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<Program> {
     t.scopes = units.iter().map(|_| Scope::default()).collect();
     for (i, unit) in units.iter().enumerate() {
         t.current = i;
@@ -420,9 +431,9 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
     }
     compiled.append(&mut t.handlers);
     t.check_views()?;
-    let component = units
+    let app = units
         .first()
-        .map(|unit| entry_component(t, unit.module, &functions))
+        .map(|unit| entry_component(t, unit.module, entry))
         .transpose()?
         .flatten();
     Ok(Program {
@@ -435,48 +446,49 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
             .iter()
             .map(|e| e.cases.iter().map(|c| (*c).to_owned()).collect())
             .collect(),
-        component,
+        components: std::mem::take(&mut t.components),
+        app,
     })
 }
 
-/// The app: the `pub component` of the entry file.
-fn entry_component(
-    t: &mut Tables<'_>,
-    module: &Module,
-    functions: &[Source<'_>],
-) -> Res<Option<Component>> {
+/// The app: the component `wanted`, or else the only `pub component` of the entry file.
+fn entry_component(t: &mut Tables<'_>, module: &Module, wanted: Option<&str>) -> Res<Option<u32>> {
     t.current = 0;
     let mut found = None;
     for stmt in &module.body {
         let StmtKind::Component { vis, name, .. } = &stmt.kind else {
             continue;
         };
-        if *vis == Visibility::Private {
+        if *vis == Visibility::Private || wanted.is_some_and(|w| w != name) {
             continue;
         }
         if found.is_some() {
             return error(
                 stmt.pos,
                 "E0405",
-                "the entry file has more than one `pub component`",
-                Some("keep `pub` only for the one that is the app"),
+                "it is not clear which `pub component` is the app",
+                Some("name it in `dryn.toml`: `entry = \"main.Name\"`"),
             );
         }
-        let Some(Item::Component(id)) = t.own(name) else {
-            continue;
-        };
-        let at = |role: Role, this: Option<(usize, bool)>| {
-            let found = functions
-                .iter()
-                .position(|f| f.role == role && f.this == this);
-            count(found.map_or(0, |i| i + 1))
-        };
-        found = Some(Component {
-            create: at(Role::Create(id), None),
-            view: at(Role::View, Some((id, false))),
-        });
+        if let Some(Item::Component(id)) = t.own(name) {
+            found = t.records[id].component.map(|index| (index, stmt.pos));
+        }
     }
-    Ok(found)
+    match (found, wanted) {
+        (None, Some(wanted)) => error(
+            Pos { line: 1, col: 1 },
+            "E0408",
+            format!("this file has no `pub component {wanted}`"),
+            Some("`entry` in `dryn.toml` names it as the app"),
+        ),
+        (Some((index, pos)), _) if t.components[index as usize].props > 0 => error(
+            pos,
+            "E0409",
+            "the app cannot have a `prop`: nobody gives it a value",
+            Some("use a `state`"),
+        ),
+        _ => Ok(found.map(|(index, _)| index)),
+    }
 }
 
 fn declare_item<'a>(
@@ -497,6 +509,8 @@ fn declare_item<'a>(
 }
 
 /// First pass: every top-level name, so files and declarations can refer to each other.
+// One `match` arm per declaration reads better than many small functions.
+#[allow(clippy::too_many_lines)]
 fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
     let qualify = |name: &str, current: usize| {
         if current == 0 {
@@ -527,6 +541,7 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
                     class,
+                    component: None,
                 });
             }
             StmtKind::Component { vis, name, .. } => {
@@ -545,6 +560,15 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
                     class: Some(class),
+                    component: Some(count(t.components.len())),
+                });
+                // The rest is filled in once its functions have a number.
+                t.components.push(Component {
+                    create: 0,
+                    view: 0,
+                    props: 0,
+                    file: count(t.current),
+                    public: *vis != Visibility::Private,
                 });
             }
             StmtKind::Enum {
@@ -692,7 +716,9 @@ fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
         };
         let mut fields: Vec<FieldInfo<'a>> = Vec::new();
         for member in members {
-            let (MemberKind::Field(field) | MemberKind::State(field)) = &member.kind else {
+            let (MemberKind::Field(field) | MemberKind::State(field) | MemberKind::Prop(field)) =
+                &member.kind
+            else {
                 continue;
             };
             let weak = matches!(field.ty, Some(Type::Weak(_)));
@@ -715,6 +741,7 @@ fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
                 default: field.default.as_ref(),
                 public: field.vis != Visibility::Private,
                 weak,
+                prop: matches!(member.kind, MemberKind::Prop(_)),
             });
         }
         if let Some(Item::Record(id)) = t.own(name) {
@@ -723,6 +750,20 @@ fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
             }
             t.records[id].fields = fields;
         } else if let Some(Item::Component(id)) = t.own(name) {
+            // Props go first: they are the parameters of the function that creates it.
+            fields.sort_by_key(|f| !f.prop);
+            let lost = |f: &&FieldInfo<'_>| f.prop && !f.public && f.default.is_none();
+            if let Some(f) = fields.iter().find(lost) {
+                return error(
+                    stmt.pos,
+                    "E0407",
+                    format!("nobody can give a value to `{}`", f.name),
+                    Some("declare it as `pub prop`, or give it a value"),
+                );
+            }
+            if let Some(i) = t.records[id].component {
+                t.components[i as usize].props = count(fields.iter().filter(|f| f.prop).count());
+            }
             t.records[id].fields = fields;
         }
     }
@@ -771,7 +812,10 @@ fn declare_functions<'a>(
                 };
                 for member in members {
                     match &member.kind {
-                        MemberKind::Field(_) | MemberKind::State(_) | MemberKind::View(_) => {}
+                        MemberKind::Field(_)
+                        | MemberKind::Prop(_)
+                        | MemberKind::State(_)
+                        | MemberKind::View(_) => {}
                         MemberKind::Method(f) => {
                             t.method(id, f, stmt.pos, sources)?;
                         }
@@ -854,6 +898,14 @@ fn declare_component<'a>(
         (Role::Create(id), None, "create"),
         (Role::View, Some((id, false)), "view"),
     ] {
+        let function = count(sources.len() + 1);
+        if let Some(i) = t.records[id].component {
+            let component = &mut t.components[i as usize];
+            match role {
+                Role::View => component.view = function,
+                _ => component.create = function,
+            }
+        }
         t.signatures.push(Signature {
             module: t.current,
             params: Vec::new(),
@@ -901,6 +953,11 @@ fn one_root(pos: Pos, view: &Block) -> Res<()> {
         [_, second, ..] => wrong(second.pos),
         [] => wrong(pos),
     }
+}
+
+/// The values of a call, with their names.
+fn given(args: &[Arg]) -> Vec<(Option<&str>, &Expr)> {
+    args.iter().map(|a| (a.name.as_deref(), &a.value)).collect()
 }
 
 /// Whether every path through the block ends in `return`.
@@ -986,8 +1043,10 @@ impl<'a> Tables<'a> {
                         self.exposed_signature(stmt.pos, index)?;
                     }
                 }
-                StmtKind::Type { vis, name, .. } if *vis != Visibility::Private => {
-                    let Some(Item::Record(id)) = self.own(name) else {
+                StmtKind::Type { vis, name, .. } | StmtKind::Component { vis, name, .. }
+                    if *vis != Visibility::Private =>
+                {
+                    let Some(Item::Record(id) | Item::Component(id)) = self.own(name) else {
                         continue;
                     };
                     for field in self.records[id].fields.iter().filter(|f| f.public) {
@@ -2116,6 +2175,16 @@ impl<'a> Tables<'a> {
             .is_some_and(|id| self.records[id].fields.iter().any(|f| f.name == name))
     }
 
+    fn is_prop(&self, b: &Body, name: &str) -> bool {
+        b.component
+            && b.self_type.is_some_and(|id| {
+                self.records[id]
+                    .fields
+                    .iter()
+                    .any(|f| f.prop && f.name == name)
+            })
+    }
+
     fn is_ref(&self, ty: &Ty) -> bool {
         matches!(ty, Ty::Record(id) if self.records[*id].class.is_some())
     }
@@ -2148,7 +2217,7 @@ impl<'a> Tables<'a> {
                     path: vec![Step::Field(i)],
                     ty,
                     entry: false,
-                    mutable: b.self_mutable,
+                    mutable: b.self_mutable && !self.is_prop(b, name),
                     weak,
                 }
             }
@@ -2224,7 +2293,9 @@ impl<'a> Tables<'a> {
             b.writes |= b.component && place.root == 0;
             return Ok(());
         }
-        let help = if b.self_type.is_some() && !b.self_mutable {
+        let help = if b.component && place.root == 0 {
+            "a `prop` comes from outside; keep what changes in a `state`"
+        } else if b.self_type.is_some() && !b.self_mutable {
             "declare the method with `mut self`"
         } else {
             "declare it with `var`"
@@ -2654,7 +2725,7 @@ impl<'a> Tables<'a> {
             .collect();
         let weak: Vec<bool> = record.fields.iter().map(|f| f.weak).collect();
         let class = record.class;
-        let start = self.arguments(b, pos, &name, home, args, &wanted)?;
+        let start = self.arguments(b, pos, &name, home, &given(args), &wanted)?;
         for (slot, _) in (start..).zip(&weak).filter(|(_, weak)| **weak) {
             b.emit(Instr::Downgrade {
                 dst: slot,
@@ -2697,7 +2768,7 @@ impl<'a> Tables<'a> {
             .iter()
             .map(|p| (p.name, p.ty.clone(), p.default, true))
             .collect();
-        let start = self.arguments(b, pos, "this function", home, args, &wanted)?;
+        let start = self.arguments(b, pos, "this function", home, &given(args), &wanted)?;
         let dst = Self::register(b, pos, 1)?;
         b.line = pos.line;
         let error_reg = if fails.is_some() {
@@ -3121,7 +3192,7 @@ impl<'a> Tables<'a> {
             .iter()
             .map(|p| (p.name, p.ty.clone(), p.default, true))
             .collect();
-        let params = self.arguments(b, pos, name, home, args, &wanted)?;
+        let params = self.arguments(b, pos, name, home, &given(args), &wanted)?;
         // `self` is read after the arguments, so changes they make are not lost.
         let this = Self::read(b, pos, place)?;
         let total = count(wanted.len() + 1);
@@ -3166,12 +3237,12 @@ impl<'a> Tables<'a> {
         pos: Pos,
         callee: &str,
         home: usize,
-        args: &'a [Arg],
+        args: &[(Option<&str>, &'a Expr)],
         wanted: &[(&str, Ty, Option<&'a Expr>, bool)],
     ) -> Res<Reg> {
         let mut given: Vec<Option<&'a Expr>> = vec![None; wanted.len()];
-        for (i, a) in args.iter().enumerate() {
-            let at = match &a.name {
+        for (i, (name, value)) in args.iter().enumerate() {
+            let at = match name {
                 None if i < wanted.len() => i,
                 None => {
                     return error(
@@ -3182,7 +3253,7 @@ impl<'a> Tables<'a> {
                     );
                 }
                 Some(n) => {
-                    let Some(at) = wanted.iter().position(|w| w.0 == n) else {
+                    let Some(at) = wanted.iter().position(|w| w.0 == *n) else {
                         return error(pos, "E0216", format!("`{callee}` has no `{n}`"), None);
                     };
                     at
@@ -3191,13 +3262,13 @@ impl<'a> Tables<'a> {
             let (name, _, _, public) = &wanted[at];
             if !public {
                 return error(
-                    a.value.pos,
+                    value.pos,
                     "E0219",
                     format!("field `{name}` of `{callee}` is private"),
                     Some("declare it with `pub` to set it from outside"),
                 );
             }
-            if given[at].replace(&a.value).is_some() {
+            if given[at].replace(value).is_some() {
                 return error(
                     pos,
                     "E0216",

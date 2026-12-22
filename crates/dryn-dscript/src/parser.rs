@@ -25,7 +25,7 @@ type Res<T> = Result<T, Diagnostic>;
 
 /// Keywords of features that arrive in later milestones.
 const LATER: &[&str] = &[
-    "prop", "watch", "async", "await", "spawn", "offload", "shared", "extern",
+    "watch", "async", "await", "spawn", "offload", "shared", "extern",
 ];
 
 struct Parser<'a> {
@@ -801,7 +801,33 @@ impl<'a> Parser<'a> {
             let comments = std::mem::take(&mut self.comments);
             let mut comment_after = None;
             let vis = self.visibility()?;
-            let kind = if self.eat_word("state") {
+            let kind = if self.eat_word("prop") {
+                let name = self.name()?;
+                let ty = if self.eat(":") {
+                    Some(self.ty()?)
+                } else {
+                    None
+                };
+                let default = if self.eat("=") {
+                    Some(self.expr()?)
+                } else {
+                    None
+                };
+                if ty.is_none() && default.is_none() {
+                    return self.error(
+                        "E0109",
+                        "a `prop` needs a type or a value",
+                        Some("write `pub prop name: Type`"),
+                    );
+                }
+                comment_after = self.end_line()?;
+                MemberKind::Prop(Field {
+                    vis,
+                    name,
+                    ty,
+                    default,
+                })
+            } else if self.eat_word("state") {
                 let name = self.name()?;
                 let ty = if self.eat(":") {
                     Some(self.ty()?)
@@ -844,7 +870,7 @@ impl<'a> Parser<'a> {
                     Some("use a function that returns the value"),
                 );
             } else {
-                return self.unexpected("`state`, `fn` or `view`");
+                return self.unexpected("`prop`, `state`, `fn` or `view`");
             };
             members.push(Member {
                 comments,
@@ -883,7 +909,8 @@ impl<'a> Parser<'a> {
     }
 
     fn widget(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
-        let name = self.name()?;
+        // `Card` or `cards.Card`.
+        let name = self.dotted_name()?;
         let property = |p: &Self| p.peek() == Kind::Ident && p.peek_at(1) == Kind::Punct("=");
         let ends = |p: &Self| {
             matches!(

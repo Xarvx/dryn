@@ -35,6 +35,9 @@ impl std::error::Error for FileError {}
 
 /// Compiles `entry`, named `entry_name`, and every module it imports, directly or not.
 ///
+/// `component` names the component of the entry file that is the app. Without it, the app is
+/// the only `pub component` of that file, if there is one.
+///
 /// `load` returns the source of a module given its dotted name, or why it cannot.
 ///
 /// # Errors
@@ -43,6 +46,7 @@ impl std::error::Error for FileError {}
 pub fn compile_program(
     entry_name: &str,
     entry: Module,
+    component: Option<&str>,
     mut load: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<Program, FileError> {
     let mut files: Vec<(String, Module)> = vec![(entry_name.to_owned(), entry)];
@@ -89,7 +93,7 @@ pub fn compile_program(
         .iter()
         .map(|(name, module)| Unit { name, module })
         .collect();
-    compile_units(&units).map_err(|(index, diagnostic)| FileError {
+    compile_units(&units, component).map_err(|(index, diagnostic)| FileError {
         file: files[index].0.clone(),
         diagnostic,
     })

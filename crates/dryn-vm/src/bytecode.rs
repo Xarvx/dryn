@@ -291,6 +291,16 @@ pub enum Instr {
     },
     /// Ends the widget being described.
     Close,
+    /// Describes a component inside the view being built. The one that was here the last time
+    /// is kept, with its state, and gets the new props.
+    Child {
+        /// Index into [`Program::components`].
+        component: u32,
+        /// First register of its props.
+        args: Reg,
+        /// Number of props.
+        count: u32,
+    },
     /// Writes one line to the output.
     Print {
         /// Value.
@@ -381,13 +391,19 @@ pub struct Class {
     pub drop: Option<u32>,
 }
 
-/// The functions of the component that is the app.
+/// A component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Component {
-    /// Takes nothing and returns the component with its first state.
+    /// Takes the props and returns the component with its first state.
     pub create: u32,
     /// Takes the component and describes its widgets.
     pub view: u32,
+    /// Number of props, which are the first fields of the object.
+    pub props: u32,
+    /// File that declares it, as an index into [`Program::files`].
+    pub file: u32,
+    /// Declared with `pub`.
+    pub public: bool,
 }
 
 /// A value known before the program runs.
@@ -433,6 +449,16 @@ pub struct Program {
     pub classes: Vec<Class>,
     /// Case names of each enum.
     pub enums: Vec<Vec<String>>,
-    /// The app, if the entry file declares one.
-    pub component: Option<Component>,
+    /// Every component.
+    pub components: Vec<Component>,
+    /// The component that is the app, if there is one. It has no props.
+    pub app: Option<u32>,
+}
+
+impl Program {
+    /// The component that is the app.
+    #[must_use]
+    pub fn app(&self) -> Option<Component> {
+        self.components.get(self.app? as usize).copied()
+    }
 }

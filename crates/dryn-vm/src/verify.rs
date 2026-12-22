@@ -67,18 +67,21 @@ pub fn verify(program: &Program) -> Result<(), VerifyError> {
 fn tables(program: &Program) -> Check {
     let main = program.functions.first().ok_or("no functions")?;
     ensure(main.params == 0 && !main.fails, "bad entry function")?;
-    if let Some(component) = &program.component {
-        let fits = |index: u32, params| {
-            index != 0
-                && program
-                    .functions
-                    .get(index as usize)
-                    .is_some_and(|f| f.params == params && !f.fails && !f.drops)
-        };
+    let fits = |index: u32, params, method: bool| {
+        index != 0
+            && program.functions.get(index as usize).is_some_and(|f| {
+                f.params == params && !f.fails && !f.drops && f.method_of.is_some() == method
+            })
+    };
+    for c in &program.components {
         ensure(
-            fits(component.create, 0) && fits(component.view, 1),
+            fits(c.create, c.props, false) && fits(c.view, 1, true),
             "bad component",
         )?;
+    }
+    if let Some(app) = program.app {
+        let app = program.components.get(app as usize);
+        ensure(app.is_some_and(|c| c.props == 0), "bad app")?;
     }
     for class in &program.classes {
         if let Some(drop) = class.drop {
@@ -294,6 +297,20 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
                     && handler.method_of == f.method_of,
                 "bad event handler",
             )
+        }
+        Instr::Child {
+            component,
+            args,
+            count,
+        } => {
+            span(*args, *count)?;
+            let c = program
+                .components
+                .get(*component as usize)
+                .ok_or("unknown component")?;
+            ensure(c.props == *count, "wrong number of props")?;
+            ensure(c.public || c.file == f.file, "use of a private component")?;
+            ensure(f.method_of.is_some(), "a component outside a view")
         }
         Instr::Print { src, enum_id: id } => {
             reg(*src)?;

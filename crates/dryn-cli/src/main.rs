@@ -8,6 +8,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use project::Entry;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Largest source file that is read, so a wrong path cannot exhaust memory.
@@ -70,6 +72,7 @@ fn load_module(root: &Path, module: &str) -> Result<String, String> {
 struct Built {
     program: dryn_vm::Program,
     files: Vec<String>,
+    title: String,
 }
 
 impl Built {
@@ -79,33 +82,37 @@ impl Built {
 }
 
 /// Parses and compiles a file and what it imports. The error says which file it is in.
-fn build(path: &str) -> Result<Built, String> {
+fn build(entry: &Entry) -> Result<Built, String> {
+    let path = &entry.path;
     let src = read(path).map_err(|e| format!("{path}: {e}"))?;
-    let entry = dryn_dscript::parse(&src).map_err(|e| format!("{path}: {e}"))?;
-    let file = Path::new(path);
-    let root = file.parent().unwrap_or_else(|| Path::new(""));
-    let name = file
-        .file_stem()
-        .map_or_else(|| "main".to_owned(), |s| s.to_string_lossy().into_owned());
+    let module = dryn_dscript::parse(&src).map_err(|e| format!("{path}: {e}"))?;
+    let root = &entry.root;
     let shown = |module: &str| {
-        if module == name {
-            path.to_owned()
+        if module == entry.module {
+            path.clone()
         } else {
             module_path(root, module).to_string_lossy().into_owned()
         }
     };
-    let program = dryn_dscript::compile_program(&name, entry, |module| load_module(root, module))
-        .map_err(|e| format!("{}: {e}", shown(&e.file)))?;
+    let app = entry.component.as_deref();
+    let program = dryn_dscript::compile_program(&entry.module, module, app, |module| {
+        load_module(root, module)
+    })
+    .map_err(|e| format!("{}: {e}", shown(&e.file)))?;
     let files = program.files.iter().map(|m| shown(m)).collect();
-    Ok(Built { program, files })
+    Ok(Built {
+        program,
+        files,
+        title: entry.title.clone(),
+    })
 }
 
 /// Checks syntax, names and types of each file.
-fn check(paths: &[String]) -> ExitCode {
+fn check(entries: &[Entry]) -> ExitCode {
     let mut failed = false;
-    for path in paths {
-        match build(path) {
-            Ok(_) => println!("{path}: ok"),
+    for entry in entries {
+        match build(entry) {
+            Ok(_) => println!("{}: ok", entry.path),
             Err(e) => {
                 eprintln!("{e}");
                 failed = true;
@@ -147,10 +154,10 @@ enum Outcome {
     Open(Box<Built>),
 }
 
-fn run(path: &str) -> Outcome {
-    match build(path) {
-        Ok(built) if built.program.component.is_some() => Outcome::Open(Box::new(built)),
-        Ok(built) => Outcome::Done(run_console(path, &built)),
+fn run(entry: &Entry) -> Outcome {
+    match build(entry) {
+        Ok(built) if built.program.app.is_some() => Outcome::Open(Box::new(built)),
+        Ok(built) => Outcome::Done(run_console(&entry.path, &built)),
         Err(e) => {
             eprintln!("{e}");
             Outcome::Done(ExitCode::FAILURE)
@@ -158,22 +165,10 @@ fn run(path: &str) -> Outcome {
     }
 }
 
-/// The window title: the file name, or the folder of a project.
-fn title(path: &str) -> String {
-    let path = Path::new(path);
-    let name = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
-    let project = path
-        .ends_with(project::ENTRY)
-        .then(|| std::path::absolute(path).ok())
-        .flatten()
-        .and_then(|p| p.ancestors().nth(2).and_then(name));
-    project.or_else(|| name(path)).unwrap_or_default()
-}
-
 /// Shows the app and waits until its window closes.
 fn open(built: &Built) -> ExitCode {
     let options = dryn_platform::Options {
-        title: title(built.file(0)),
+        title: built.title.clone(),
         width: 800,
         height: 600,
         force_cpu: false,
@@ -215,7 +210,7 @@ fn run_console(path: &str, built: &Built) -> ExitCode {
 }
 
 /// Turns project folders (and no argument at all) into their entry file.
-fn with_entries(paths: &[String], action: impl FnOnce(&[String]) -> Outcome) -> Outcome {
+fn with_entries(paths: &[String], action: impl FnOnce(&[Entry]) -> Outcome) -> Outcome {
     let paths = if paths.is_empty() {
         vec![".".to_owned()]
     } else {

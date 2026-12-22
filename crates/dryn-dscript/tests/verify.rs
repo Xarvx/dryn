@@ -22,7 +22,7 @@ fn secret() -> Int:
 
 fn program() -> Program {
     let main = "import lib\nprint(lib.open())\nref type Mine:\n    x = 0\n    drop:\n        print(1)\nlet m = Mine()\n";
-    compile_program("main", parse(main).unwrap(), |_| Ok(LIB.to_owned())).unwrap()
+    compile_program("main", parse(main).unwrap(), None, |_| Ok(LIB.to_owned())).unwrap()
 }
 
 fn function(p: &Program, name: &str) -> u32 {
@@ -117,12 +117,26 @@ fn components_and_handlers_are_checked() {
             on click: n += 1
 fn other(): print(1)
 ";
-    let good = compile_program("main", parse(src).unwrap(), |_| Err(String::new())).unwrap();
+    let good = compile_program("main", parse(src).unwrap(), None, |_| Err(String::new())).unwrap();
     assert_eq!(verify(&good), Ok(()));
 
     let mut p = good.clone();
-    p.component.as_mut().unwrap().view = function(&good, "other");
+    p.components[0].view = function(&good, "other");
     rejected(&p, "bad component");
+
+    p.app = Some(3);
+    p.components[0].view = good.components[0].view;
+    rejected(&p, "bad app");
+    p.app = good.app;
+    p.components[0].public = false;
+    p.components[0].file = 9;
+    let view = p.components[0].view as usize;
+    p.functions[view].code[0] = Instr::Child {
+        component: 0,
+        args: 0,
+        count: 0,
+    };
+    rejected(&p, "use of a private component");
 
     let change = |to: u32, count: u32| {
         let mut p = good.clone();

@@ -3,6 +3,7 @@
 //! The interpreter loop.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fmt;
 use std::io::Write;
 use std::rc::{Rc, Weak};
@@ -15,8 +16,8 @@ use crate::{Dict, Key, Property, Trigger, Widget};
 /// Deepest chain of calls before the program stops.
 pub const MAX_CALL_DEPTH: usize = 10_000;
 
-/// Deepest nesting of widgets; the parser accepts far less.
-const MAX_WIDGET_DEPTH: usize = 256;
+/// Deepest nesting of widgets. Layout and drawing are recursive: it must fit in 8 MB of stack.
+const MAX_WIDGET_DEPTH: usize = 128;
 
 /// Why a program stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,8 +136,10 @@ struct Frame {
     on_error: Option<OnError>,
     /// Caller register that receives `self` back.
     keep_self: Option<Reg>,
-    /// Set for `drop`, whose result nobody waits for.
+    /// Set for `drop` and views, whose result nobody waits for.
     discard: bool,
+    /// Set while a component inside another is created: where it goes and its view.
+    mount: Option<(Place, u32)>,
 }
 
 impl Frame {
@@ -188,7 +191,15 @@ pub struct Node {
 struct Tree {
     open: Vec<Node>,
     done: Vec<Node>,
+    /// How many times each instruction has placed a component.
+    placed: HashMap<(usize, usize, usize), usize>,
+    /// The components of this view.
+    children: HashMap<Place, Rc<Object>>,
 }
+
+/// Which component inside a view: the address of its parent, which is alive while the place is
+/// in use, the function and instruction that place it, and how many came before from there.
+type Place = (usize, usize, usize, usize);
 
 /// What a call leaves for the host.
 #[derive(Default)]
@@ -196,6 +207,8 @@ struct Host {
     constants: Vec<Value>,
     /// Set while a view is being built.
     tree: Option<Tree>,
+    /// The components inside others, as of the last view.
+    children: HashMap<Place, Rc<Object>>,
     /// What the outermost function returned.
     result: Value,
 }
@@ -238,7 +251,7 @@ impl<'o> Session<'o> {
             constants: program.constants.iter().map(Value::from).collect(),
             ..Host::default()
         };
-        let component = program.component;
+        let component = program.app();
         let mut session = Self {
             program,
             dead: Rc::default(),
@@ -285,18 +298,44 @@ impl<'o> Session<'o> {
         result.map(|()| std::mem::take(&mut self.host.result))
     }
 
+    /// Runs the `drop` blocks of what the host has released, such as old widgets, and writes
+    /// out what the program printed.
+    ///
+    /// # Errors
+    ///
+    /// See [`run`].
+    pub fn settle(&mut self) -> Result<(), RuntimeError> {
+        execute(
+            &self.program,
+            &mut Vec::new(),
+            &self.dead,
+            &mut self.objects,
+            &mut self.host,
+            &mut *self.out,
+        )?;
+        self.out.flush().map_err(|e| RuntimeError {
+            code: "R0005",
+            file: 0,
+            line: 0,
+            message: format!("cannot write the output: {e}"),
+        })
+    }
+
     /// Describes the widgets for the current state. A program without a component has none.
     ///
     /// # Errors
     ///
     /// See [`run`].
     pub fn view(&mut self) -> Result<Vec<Node>, RuntimeError> {
-        let Some(component) = self.program.component else {
+        let Some(component) = self.program.app() else {
             return Ok(Vec::new());
         };
         self.host.tree = Some(Tree::default());
         self.call(component.view, vec![self.app.clone()])?;
-        Ok(self.host.tree.take().unwrap_or_default().done)
+        let tree = self.host.tree.take().unwrap_or_default();
+        // Those that are no longer shown are released here.
+        self.host.children = tree.children;
+        Ok(tree.done)
     }
 
     /// Runs what a widget does on an event.
@@ -317,31 +356,9 @@ impl<'o> Session<'o> {
     /// See [`run`].
     pub fn finish(mut self) -> Result<Report, RuntimeError> {
         self.app = Value::Unit;
-        // With nothing to call, this only runs the `drop` blocks that are waiting.
-        execute(
-            &self.program,
-            &mut Vec::new(),
-            &self.dead,
-            &mut self.objects,
-            &mut self.host,
-            &mut *self.out,
-        )?;
-        self.flush()?;
+        self.host.children.clear();
+        self.settle()?;
         Ok(self.objects.collect(&self.program, &self.dead))
-    }
-
-    /// Writes out what the program printed.
-    ///
-    /// # Errors
-    ///
-    /// Returns `R0005` if the output cannot be written.
-    pub fn flush(&mut self) -> Result<(), RuntimeError> {
-        self.out.flush().map_err(|e| RuntimeError {
-            code: "R0005",
-            file: 0,
-            line: 0,
-            message: format!("cannot write the output: {e}"),
-        })
     }
 }
 
@@ -349,6 +366,7 @@ impl Drop for Session<'_> {
     fn drop(&mut self) {
         // Objects that hold each other would never be freed otherwise.
         self.app = Value::Unit;
+        self.host.children.clear();
         self.objects.collect(&self.program, &self.dead);
     }
 }
@@ -430,6 +448,22 @@ fn push_drop(
     Ok(())
 }
 
+/// Describes a component inside the view being built.
+fn push_view(
+    program: &Program,
+    frames: &mut Vec<Frame>,
+    view: u32,
+    component: Rc<Object>,
+) -> Result<(), Failure> {
+    let index = view as usize;
+    let function = program.functions.get(index).ok_or_else(bad)?;
+    let mut frame = new_frame(function, index, 0);
+    frame.discard = true;
+    frame.set(0, Value::Object(component))?;
+    frames.push(frame);
+    Ok(())
+}
+
 fn new_frame(f: &Function, index: usize, dst: Reg) -> Frame {
     Frame {
         func: index,
@@ -439,6 +473,7 @@ fn new_frame(f: &Function, index: usize, dst: Reg) -> Frame {
         on_error: None,
         keep_self: None,
         discard: false,
+        mount: None,
     }
 }
 
@@ -536,7 +571,16 @@ fn step(
                 None => None,
             };
             let (dst, discard) = (frame.dst, frame.discard);
+            let mount = frame.mount;
             frames.pop();
+            if let Some((place, view)) = mount {
+                let Value::Object(child) = value else {
+                    return Err(bad());
+                };
+                let tree = host.tree.as_mut().ok_or_else(bad)?;
+                tree.children.insert(place, Rc::clone(&child));
+                return push_view(program, frames, view, child);
+            }
             match frames.last_mut() {
                 _ if discard => {}
                 Some(caller) => {
@@ -624,7 +668,7 @@ fn step(
             frame.set(*dst, Value::Text(text.into()))?;
         }
         Instr::Get { dst, obj, step } => {
-            let at = place(frame, frame.get(*obj)?, *step)?;
+            let at = locate(frame, frame.get(*obj)?, *step)?;
             let v = child(frame.get(*obj)?, &at)?;
             frame.set(*dst, v)?;
         }
@@ -689,7 +733,7 @@ fn step(
         Instr::Open { widget } => {
             let tree = host.tree.as_mut().ok_or_else(bad)?;
             if tree.open.len() >= MAX_WIDGET_DEPTH {
-                return Err(bad());
+                return Err(("R0007", "too many widgets inside each other".to_owned()));
             }
             tree.open.push(Node {
                 widget: *widget,
@@ -720,6 +764,50 @@ fn step(
             match tree.open.last_mut() {
                 Some(parent) => parent.children.push(node),
                 None => tree.done.push(node),
+            }
+        }
+        Instr::Child {
+            component,
+            args,
+            count,
+        } => {
+            // A component that always shows itself would never end.
+            if depth >= MAX_WIDGET_DEPTH {
+                return Err(("R0007", "too many components inside each other".to_owned()));
+            }
+            let component = program
+                .components
+                .get(*component as usize)
+                .ok_or_else(bad)?;
+            let Value::Object(parent) = frame.get(0)? else {
+                return Err(bad());
+            };
+            let tree = host.tree.as_mut().ok_or_else(bad)?;
+            let site = (Rc::as_ptr(parent).addr(), frame.func, frame.pc);
+            let times = tree.placed.entry(site).or_default();
+            let place = (site.0, site.1, site.2, *times);
+            *times += 1;
+            let mut props = frame.range(*args, *count)?.to_vec();
+            if let Some(child) = host.children.get(&place) {
+                let child = Rc::clone(child);
+                {
+                    let mut fields = child.fields.try_borrow_mut().map_err(|_| bad())?;
+                    let slots = fields.get_mut(..props.len()).ok_or_else(bad)?;
+                    slots.swap_with_slice(&mut props);
+                }
+                // The old props are released once nothing is borrowed.
+                drop(props);
+                tree.children.insert(place, Rc::clone(&child));
+                push_view(program, frames, component.view, child)?;
+            } else {
+                let index = component.create as usize;
+                let create = program.functions.get(index).ok_or_else(bad)?;
+                let mut next = new_frame(create, index, 0);
+                for (slot, value) in next.regs.iter_mut().zip(props) {
+                    *slot = value;
+                }
+                next.mount = Some((place, component.view));
+                frames.push(next);
             }
         }
         Instr::Print { src, enum_id } => {
@@ -754,7 +842,7 @@ enum At {
 }
 
 /// What `step` means inside `value`.
-fn place(frame: &Frame, value: &Value, step: Step) -> Result<At, Failure> {
+fn locate(frame: &Frame, value: &Value, step: Step) -> Result<At, Failure> {
     match (value, step) {
         (Value::List(items), Step::Index(r)) => position(frame, r, items.0.len()).map(At::Position),
         (Value::Map(_), Step::Index(r)) => Key::of(frame.get(r)?).map(At::Key).ok_or_else(bad),
@@ -813,7 +901,7 @@ fn modify(
         if let Value::Object(o) = &cursor {
             object = Some((Rc::clone(o), i));
         }
-        let at = place(frame, &cursor, *step)?;
+        let at = locate(frame, &cursor, *step)?;
         if i + 1 < path.len() {
             cursor = child(&cursor, &at)?;
         }

@@ -12,28 +12,121 @@ use std::process::ExitCode;
 use crate::read;
 
 const MANIFEST: &str = "dryn.toml";
-pub(crate) const ENTRY: &str = "src/main.ds";
+const ENTRY: &str = "src/main.ds";
 
-/// The file to run for `path`: itself, or the entry of the project in that folder.
-pub(crate) fn entry(path: &str) -> Result<String, String> {
+/// What to compile and run.
+#[derive(Debug)]
+pub(crate) struct Entry {
+    /// The entry file.
+    pub(crate) path: String,
+    /// Folder where imported modules are looked for.
+    pub(crate) root: PathBuf,
+    /// Module name of the entry file.
+    pub(crate) module: String,
+    /// The component that is the app, if the project names one.
+    pub(crate) component: Option<String>,
+    /// Name to show.
+    pub(crate) title: String,
+}
+
+/// The entry for `path`: that file, or what the project in that folder says.
+pub(crate) fn entry(path: &str) -> Result<Entry, String> {
     let given = Path::new(path);
-    if !given.is_dir() {
-        return Ok(path.to_owned());
+    if given.is_dir() {
+        return project(given, path);
     }
-    if !given.join(MANIFEST).is_file() {
+    let name = given
+        .file_stem()
+        .map_or_else(|| "main".to_owned(), |s| s.to_string_lossy().into_owned());
+    Ok(Entry {
+        path: path.to_owned(),
+        root: given.parent().unwrap_or(Path::new("")).to_path_buf(),
+        module: name.clone(),
+        component: None,
+        title: name,
+    })
+}
+
+fn project(folder: &Path, shown: &str) -> Result<Entry, String> {
+    // Paths in messages are easier to read without a leading `./`.
+    let folder = if shown == "." { Path::new("") } else { folder };
+    let file = folder.join(MANIFEST);
+    if !file.is_file() {
         return Err(format!(
-            "`{path}` is not a Dryn project: it has no {MANIFEST}"
+            "`{shown}` is not a Dryn project: it has no {MANIFEST}"
         ));
     }
-    let file = if path == "." {
-        PathBuf::from_iter(ENTRY.split('/'))
-    } else {
-        given
-            .components()
-            .chain(Path::new(ENTRY).components())
-            .collect()
-    };
-    Ok(file.to_string_lossy().into_owned())
+    let file = file.to_string_lossy();
+    let manifest = read(&file).map_err(|e| format!("{file}: {e}"))?;
+    let manifest = Manifest::parse(&manifest).map_err(|e| format!("{file}: {e}"))?;
+    let root: PathBuf = folder
+        .components()
+        .chain(Path::new("src").components())
+        .collect();
+    Ok(Entry {
+        path: crate::module_path(&root, &manifest.module)
+            .to_string_lossy()
+            .into_owned(),
+        root,
+        module: manifest.module,
+        component: manifest.component,
+        title: manifest.name,
+    })
+}
+
+/// The parts of `dryn.toml` that running needs.
+#[derive(Debug, PartialEq)]
+struct Manifest {
+    name: String,
+    module: String,
+    component: Option<String>,
+}
+
+impl Manifest {
+    fn parse(source: &str) -> Result<Self, String> {
+        let document = source
+            .parse::<toml_edit::DocumentMut>()
+            .map_err(|e| e.to_string().trim_end().to_owned())?;
+        let app = document.get("app").ok_or("it has no `[app]` section")?;
+        let entry = match app.get("entry") {
+            Some(entry) => entry.as_str().ok_or("`entry` must be a text")?,
+            None => "main",
+        };
+        let valid = entry.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+        });
+        if !valid {
+            return Err(format!(
+                "`entry = \"{entry}\"` is not valid; write it like \"main.Notepad\""
+            ));
+        }
+        // `main.Notepad` is a component of a module; `main` alone is a console program.
+        let (module, component) = match entry.rsplit_once('.') {
+            Some((module, last)) if last.starts_with(char::is_uppercase) => (module, Some(last)),
+            _ => (entry, None),
+        };
+        let language = document
+            .get("i18n")
+            .and_then(|i| i.get("default")?.as_str())
+            .unwrap_or("en");
+        let name = match app.get("name") {
+            None => Some(module),
+            Some(name) => name.as_str().or_else(|| {
+                // `{ en = "Notes", es = "Notas" }`
+                let names = name.as_table_like()?;
+                let first = || names.iter().next().map(|(_, n)| n);
+                names.get(language).or_else(first)?.as_str()
+            }),
+        };
+        Ok(Self {
+            name: name
+                .ok_or("`name` must be a text, or one text per language")?
+                .to_owned(),
+            module: module.to_owned(),
+            component: component.map(str::to_owned),
+        })
+    }
 }
 
 fn valid_name(name: &str) -> bool {
@@ -162,5 +255,49 @@ pub(crate) fn fmt(args: &[String]) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Manifest;
+
+    fn parts(source: &str) -> Result<(String, String, Option<String>), String> {
+        Manifest::parse(source).map(|m| (m.name, m.module, m.component))
+    }
+
+    #[test]
+    fn the_manifest_names_the_app() {
+        let some = |s: &str| Some(s.to_owned());
+        let ok = |name: &str, module: &str, component| {
+            Ok((name.to_owned(), module.to_owned(), component))
+        };
+        // The example of `docs/tooling-spec.md`.
+        let names = "[app]\nname = { en = \"Notes\", es = \"Notas\" }\nentry = \"main.Notepad\"\n";
+        assert_eq!(parts(names), ok("Notes", "main", some("Notepad")));
+        let spanish = format!("{names}[i18n]\ndefault = \"es\"\n");
+        assert_eq!(parts(&spanish), ok("Notas", "main", some("Notepad")));
+        assert_eq!(
+            parts("[app]\nname = \"x\"\nentry = \"ui.start.App\"\n"),
+            ok("x", "ui.start", some("App"))
+        );
+        assert_eq!(parts("[app]\n"), ok("main", "main", None));
+        assert_eq!(parts("[app]\nentry = \"a.b\"\n"), ok("a.b", "a.b", None));
+    }
+
+    #[test]
+    fn a_wrong_manifest_is_explained() {
+        for wrong in [
+            "",
+            "[app",
+            "[app]\nentry = 3\n",
+            "[app]\nentry = \"../main\"\n",
+            "[app]\nentry = \"main.\"\n",
+            "[app]\nentry = \"C:/x\"\n",
+            "[app]\nname = 3\n",
+            "[app]\nname = {}\n",
+        ] {
+            assert!(parts(wrong).is_err(), "{wrong}");
+        }
     }
 }

@@ -23,7 +23,7 @@ impl State<'_> {
     fn update(&mut self, handler: &Handler) -> Result<(), RuntimeError> {
         self.session.fire(handler)?;
         self.nodes = self.session.view()?;
-        self.session.flush()
+        self.session.settle()
     }
 }
 
@@ -131,7 +131,7 @@ impl<'o> ProgramApp<'o> {
     pub fn start(program: Program, out: Box<dyn Write + 'o>) -> Result<Self, RuntimeError> {
         let mut session = Session::start(program, out)?;
         let nodes = session.view()?;
-        session.flush()?;
+        session.settle()?;
         let state = State {
             session,
             nodes,

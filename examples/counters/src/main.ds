@@ -1,0 +1,21 @@
+## Several counters on one screen: components inside another.
+
+from tally import Tally
+
+pub component Board:
+    state names = ["Manzanas", "Peras"]
+    state big = false
+
+    fn step() -> Int:
+        if big: return 10
+        return 1
+
+    view:
+        Column gap = 12 align = center justify = center:
+            for name in names:
+                Tally title = name step = step()
+            Row gap = 8:
+                Button "Añadir":
+                    on click: names.push("Cesta {names.len() + 1}")
+                Button "De {step()} en {step()}":
+                    on click: big = not big

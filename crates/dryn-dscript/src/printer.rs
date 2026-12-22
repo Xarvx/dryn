@@ -293,14 +293,13 @@ impl Printer {
         self.comments(&member.comments);
         let comment = member.comment_after.as_deref();
         match &member.kind {
-            MemberKind::Field(f) | MemberKind::State(f) => {
-                let state = matches!(member.kind, MemberKind::State(_));
-                let mut text = format!(
-                    "{}{}{}",
-                    visibility(f.vis),
-                    if state { "state " } else { "" },
-                    f.name
-                );
+            MemberKind::Field(f) | MemberKind::State(f) | MemberKind::Prop(f) => {
+                let keyword = match member.kind {
+                    MemberKind::State(_) => "state ",
+                    MemberKind::Prop(_) => "prop ",
+                    _ => "",
+                };
+                let mut text = format!("{}{}{}", visibility(f.vis), keyword, f.name);
                 if let Some(ty) = &f.ty {
                     text.push_str(": ");
                     text.push_str(&type_text(ty));

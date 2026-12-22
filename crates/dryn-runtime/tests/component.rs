@@ -6,9 +6,10 @@
 #![allow(clippy::unwrap_used)]
 
 use dryn_core::{Event, Key};
-use dryn_dscript::{compile, parse, to_source};
+use dryn_dscript::{compile, compile_program, parse, to_source};
 use dryn_platform::App;
 use dryn_runtime::ProgramApp;
+use dryn_vm::Program;
 
 fn start<'o>(src: &str, out: &'o mut Vec<u8>) -> ProgramApp<'o> {
     let program = compile(&parse(src).unwrap()).unwrap();
@@ -192,7 +193,7 @@ fn mistakes_have_codes() {
         ("Button t\"a\"", "E0200"),
         ("Slider", "E0200"),
         ("Text \"a\" width = fill", "E0200"),
-        ("C", "E0200"),
+        ("C n = 1", "E0216"),
         ("let a = 1", "E0101"),
     ] {
         assert_eq!(code(&component("state n = 0", view)), expected, "{view}");
@@ -202,7 +203,6 @@ fn mistakes_have_codes() {
         code("component C:\n    view on android:\n        Text \"a\"\n"),
         "E0102"
     );
-    assert_eq!(code("component C:\n    pub prop n = 0\n"), "E0102");
     assert_eq!(code(&component("state n", "Text \"\"")), "E0105");
     assert_eq!(
         code(&component("state n = 0\nfn n(): print(1)", "Text \"\"")),
@@ -222,6 +222,8 @@ fn mistakes_have_codes() {
 fn printing_a_component_keeps_its_tree() {
     let src = "pub component C:
     # a state
+    pub prop title: Text
+    prop size = 2 # big
     pub state n: Int = 0  # why
     fn f(): n += 1
     view:  # what
@@ -233,7 +235,7 @@ fn printing_a_component_keeps_its_tree() {
                         # bye
                         on click: f()
         else:
-            Text \"\"
+            cards.Card title = title
 ";
     let printed = to_source(&parse(src).unwrap());
     assert_eq!(to_source(&parse(&printed).unwrap()), printed);
@@ -242,7 +244,156 @@ fn printing_a_component_keeps_its_tree() {
         "align = center:",
         "on click:",
         "# bye",
+        "pub prop title: Text",
+        "prop size = 2  # big",
+        "cards.Card title = title",
     ] {
         assert!(printed.contains(kept), "{printed}");
     }
+}
+
+/// Two files: `cards` and an entry that uses it.
+fn program(cards: &str, main: &str, app: Option<&str>) -> Result<Program, &'static str> {
+    let main = parse(main).map_err(|e| e.code)?;
+    compile_program("main", main, app, |_| Ok(cards.to_owned())).map_err(|e| e.diagnostic.code)
+}
+
+fn open(program: Program, out: &mut Vec<u8>) -> ProgramApp<'_> {
+    let mut app = ProgramApp::start(program, Box::new(out)).unwrap();
+    app.draw(600, 400, 1.0);
+    app
+}
+
+#[test]
+fn every_counter_keeps_its_own_count() {
+    let tally = include_str!("../../../examples/counters/src/tally.ds");
+    let main = include_str!("../../../examples/counters/src/main.ds");
+    let mut out = Vec::new();
+    let mut app = open(program(tally, main, Some("Board")).unwrap(), &mut out);
+    let titles = |app: &ProgramApp<'_>| {
+        let all = names(app).into_iter();
+        all.filter(|n| n.contains(':')).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(&app), ["Manzanas: 0", "Peras: 0"]);
+    // The first `+` is the one of the first counter.
+    click(&mut app, "+");
+    click(&mut app, "+");
+    assert_eq!(titles(&app), ["Manzanas: 2", "Peras: 0"]);
+    // A new prop reaches the counters without losing their count.
+    click(&mut app, "De 1 en 1");
+    click(&mut app, "+");
+    click(&mut app, "Añadir");
+    assert_eq!(titles(&app), ["Manzanas: 12", "Peras: 0", "Cesta 3: 0"]);
+    assert_eq!(app.finish().unwrap().leaks, []);
+}
+
+#[test]
+fn a_hidden_component_is_released_and_starts_again() {
+    let src = "ref type File:
+    pub name = \"\"
+    drop: print(\"closed {name}\")
+component Child:
+    pub prop name: Text
+    state open: List[File] = []
+    view:
+        Button \"{name} {open.len()}\":
+            on click: open.push(File(name = name))
+pub component C:
+    state shown = true
+    view:
+        Column:
+            Button \"toggle\":
+                on click: shown = not shown
+            if shown: Child name = \"a\"
+";
+    let mut out = Vec::new();
+    let mut app = start(src, &mut out);
+    click(&mut app, "a 0");
+    assert_eq!(names(&app), ["toggle", "a 1"]);
+    click(&mut app, "toggle");
+    click(&mut app, "toggle");
+    assert_eq!(names(&app), ["toggle", "a 0"]);
+    assert_eq!(app.finish().unwrap().leaks, []);
+    assert_eq!(out, b"closed a\n");
+}
+
+#[test]
+fn a_component_may_show_itself_up_to_a_limit() {
+    let src = |test: &str| {
+        format!(
+            "component Tree:
+    pub prop depth: Int
+    view:
+        Column:
+            Text \"{{depth}}\"
+            if {test}: Tree depth = depth - 1
+pub component C:
+    view: Tree depth = 120
+"
+        )
+    };
+    let (good, endless) = (src("depth > 0"), src("true"));
+    // What the main thread of a window has.
+    let worker = std::thread::Builder::new().stack_size(8 * 1024 * 1024);
+    let run = move || {
+        let mut out = Vec::new();
+        let shown = names(&start(&good, &mut out)).len();
+        let program = compile(&parse(&endless).unwrap()).unwrap();
+        let error = ProgramApp::start(program, Box::new(std::io::sink())).err();
+        (shown, error.unwrap().code)
+    };
+    assert_eq!(worker.spawn(run).unwrap().join().unwrap(), (121, "R0007"));
+}
+
+#[test]
+fn mistakes_with_props_and_the_app_have_codes() {
+    let cards = "component Hidden:
+    view: Text \"\"
+pub component Card:
+    pub prop title: Text
+    prop inner = 1
+    state n = 0
+    view: Text \"{title} {inner + n}\"
+";
+    let using = |import: &str, widget: &str| {
+        let main = format!("{import}\npub component C:\n    view:\n        {widget}\n");
+        program(cards, &main, None)
+            .map(|_| ())
+            .err()
+            .unwrap_or("none")
+    };
+    let from = "from cards import Card";
+    for (import, widget, expected) in [
+        (from, "Card title = \"a\"", "none"),
+        ("import cards", "cards.Card title = \"a\"", "none"),
+        ("import cards", "cards.Hidden", "E0302"),
+        (from, "Card", "E0216"),
+        (from, "Card title = 1", "E0203"),
+        (from, "Card title = \"a\" n = 1", "E0216"),
+        (from, "Card title = \"a\" inner = 2", "E0219"),
+        (from, "Card title = \"a\" title = \"b\"", "E0216"),
+        (from, "Card \"a\"", "E0401"),
+        (from, "Card title = \"a\":\n            Text \"b\"", "E0200"),
+    ] {
+        assert_eq!(using(import, widget), expected, "{widget}");
+    }
+
+    let with = |members: &str| code(&component(members, "Text \"\""));
+    assert_eq!(with("pub prop n = 0\nfn f(): n += 1"), "E0220");
+    assert_eq!(with("pub prop l = [1]\nfn f(): l.push(1)"), "E0220");
+    assert_eq!(with("prop n: Int"), "E0407");
+    assert_eq!(with("pub prop n"), "E0109");
+    assert_eq!(with("pub prop n = 0\nstate n = 0"), "E0201");
+
+    let view = "\n    view: Text \"\"\n";
+    let two = format!("pub component A:{view}pub component B:{view}component P:{view}");
+    let app = |main: &str, app| program("", main, app).map(|_| ()).err().unwrap_or("none");
+    assert_eq!(app(&two, None), "E0405");
+    assert_eq!(app(&two, Some("B")), "none");
+    assert_eq!(app(&two, Some("P")), "E0408");
+    assert_eq!(app(&two, Some("Z")), "E0408");
+    let needy = format!("pub component A:\n    pub prop n = 1{view}");
+    assert_eq!(app(&needy, None), "E0409");
+    let leaky = format!("type T:\n    pub n = 1\npub component A:\n    pub prop t: T{view}");
+    assert_eq!(app(&leaky, None), "E0304");
 }

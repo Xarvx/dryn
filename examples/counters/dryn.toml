@@ -1,0 +1,9 @@
+[app]
+id = "com.example.counters"
+name = { en = "Counters", es = "Contadores" }
+version = "0.1.0"
+entry = "main.Board"
+
+[i18n]
+default = "es"
+languages = ["es"]

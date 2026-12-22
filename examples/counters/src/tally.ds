@@ -1,0 +1,14 @@
+## A counter with a title. Each one keeps its own count.
+
+pub component Tally:
+    pub prop title: Text
+    pub prop step = 1
+    state count = 0
+
+    view:
+        Row gap = 8 align = center:
+            Text "{title}: {count}" width = 120
+            Button "-":
+                on click: count -= step
+            Button "+":
+                on click: count += step

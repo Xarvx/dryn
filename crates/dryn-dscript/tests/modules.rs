@@ -37,7 +37,7 @@ fn inner() -> Int:
 /// Output, or the code and file of the first error.
 fn run(main: &str, files: &[(&str, &str)]) -> Result<String, (&'static str, String)> {
     let entry = parse(main).map_err(|e| (e.code, "main".to_owned()))?;
-    let program = compile_program("main", entry, |module| {
+    let program = compile_program("main", entry, None, |module| {
         files
             .iter()
             .find(|(name, _)| *name == module)

@@ -466,6 +466,7 @@ dependencies = [
  "dryn-platform",
  "dryn-runtime",
  "dryn-vm",
+ "toml_edit",
 ]
 
 [[package]]

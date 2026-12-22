@@ -153,6 +153,8 @@ pub enum MemberKind {
     Method(Function),
     /// `drop:` destructor of a `ref type`.
     Drop(Block),
+    /// `prop name: Type` of a component, given by whoever uses it.
+    Prop(Field),
     /// `state name = value` of a component.
     State(Field),
     /// `view:` of a component.
