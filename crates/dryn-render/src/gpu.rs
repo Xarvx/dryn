@@ -394,19 +394,32 @@ pub struct Gpu {
     config: wgpu::SurfaceConfiguration,
 }
 
-impl Gpu {
-    /// Connects to a window of `width` x `height` pixels.
+/// A window that will be drawn on the GPU. Finding the GPU is slow, so it has three steps: this
+/// one and [`Found::open`] in the thread of the window, and [`Link::find`] in any other.
+pub struct Link {
+    instance: wgpu::Instance,
+    surface: wgpu::Surface<'static>,
+}
+
+impl Link {
+    /// Prepares a window.
     ///
     /// # Errors
     ///
-    /// Returns [`RenderError::Gpu`] if there is no GPU that can draw to it.
-    pub fn new(
-        target: impl Into<wgpu::SurfaceTarget<'static>>,
-        width: u32,
-        height: u32,
-    ) -> Result<Self, RenderError> {
+    /// Returns [`RenderError::Gpu`] if nothing can draw to it.
+    pub fn new(target: impl Into<wgpu::SurfaceTarget<'static>>) -> Result<Self, RenderError> {
         let instance = instance();
         let surface = instance.create_surface(target).map_err(gpu_error)?;
+        Ok(Self { instance, surface })
+    }
+
+    /// Finds a GPU and prepares it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::Gpu`] if there is no GPU that can draw to the window.
+    pub fn find(self) -> Result<Found, RenderError> {
+        let Self { instance, surface } = self;
         // A format without sRGB conversion, so colors blend as on the CPU.
         let (painter, adapter, format) = Painter::new(&instance, Some(&surface), |adapter| {
             let formats = surface.get_capabilities(adapter).formats;
@@ -416,6 +429,37 @@ impl Gpu {
                 .find(|f| !f.has_srgb_suffix())
                 .or_else(|| formats.first().copied())
         })?;
+        Ok(Found {
+            painter,
+            surface,
+            adapter,
+            format,
+        })
+    }
+}
+
+/// A GPU ready to draw to a window.
+pub struct Found {
+    painter: Painter,
+    surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
+    format: wgpu::TextureFormat,
+}
+
+impl Found {
+    /// Starts drawing to the window, of `width` x `height` pixels. From here on, nothing else
+    /// can draw to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RenderError::Gpu`] if the window cannot be drawn to.
+    pub fn open(self, width: u32, height: u32) -> Result<Gpu, RenderError> {
+        let Self {
+            painter,
+            surface,
+            adapter,
+            format,
+        } = self;
         let mut config = surface
             .get_default_config(&adapter, width.max(1), height.max(1))
             .ok_or_else(|| RenderError::Gpu("the window cannot be drawn to".to_owned()))?;
@@ -423,13 +467,15 @@ impl Gpu {
         config.present_mode = wgpu::PresentMode::AutoVsync;
         config.desired_maximum_frame_latency = 1;
         surface.configure(&painter.device, &config);
-        Ok(Self {
+        Ok(Gpu {
             painter,
             surface,
             config,
         })
     }
+}
 
+impl Gpu {
     /// GPU and graphics API in use.
     #[must_use]
     pub fn name(&self) -> &str {

@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 1c3909d44c8153b7 -->
+<!-- source: docs/reports/m3-progress.md | hash: 74205314f5a6503f -->
 
 # Avance de M3
 
@@ -16,6 +16,8 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - Tareas (registro 0021): `async fn`, `await`, `spawn`, y el módulo `files` con los diálogos del sistema. La ventana sigue mientras una tarea espera.
 - `Scroll`: se mueve con la rueda y con las flechas, las teclas de página, Inicio y Fin. El teclado trae a la vista lo que alcanza. Lo que está oculto no se dibuja ni se puede pulsar.
 - Lectores de pantalla, mediante `AccessKit` (`accesskit` y `accesskit_winit`, registro 0017): roles, nombres, idioma, foco, y el texto de los campos con su cursor y su selección. Un lector puede pulsar, dar el foco, seleccionar, escribir y traer a la vista lo que un `Scroll` oculta. No cuesta nada hasta que uno pregunta; entonces solo se envía lo que cambió.
+- Pruebas de imagen: 11 imágenes de los widgets, dibujadas con la CPU, en `crates/dryn-ui/tests/images`. Una prueba falla si se ven distintos. `DRYN_UPDATE_IMAGES=1` las escribe de nuevo tras un cambio hecho a propósito.
+- Arranque: la CPU dibuja los primeros cuadros mientras la GPU se prepara en otro hilo.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
@@ -89,6 +91,8 @@ La lista de tareas dentro de un `Scroll`, en una ventana real: de 3 a 6 ms de CP
 
 Lectores de pantalla, con un programa que usa UI Automation, la interfaz de Windows que usa el Narrador, sobre una ventana real: leyó el árbol de la lista de tareas y del bloc de notas, movió el foco, escribió en un campo, seleccionó dos palabras y pulsó un botón, y la app respondió cada vez. 138 MB (118 privados) y 0 ms en 3 s en reposo con el lector conectado. `dryn.exe` ocupa 12,6 MB. **No** se ha probado de oído con el Narrador, ni en Linux ni macOS.
 
+Arranque, desde la creación del proceso hasta el primer cuadro, del Contador y del bloc de notas: **de 175 a 221 ms** en ocho ejecuciones, por debajo de la meta de 300 ms. Antes, esperando a la GPU, eran de 528 a 568 ms. La primera ejecución tras cada compilación tarda unos 400 ms (una ejecución; antes 820 ms), y no se ha medido un arranque recién encendido el ordenador. La GPU toma el relevo entre 550 y 650 ms (una vez, 1,35 s). Mirando la pantalla cada 18 ms, el cambio no parpadea. La memoria en uso es ahora de 143 a 148 MB (de 117 a 120 privados), unos 8 MB más que antes, cerca de la meta de 150 MB. Solo se ha probado en Windows.
+
 ## Biblioteca del portapapeles
 
 Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No está en el registro 0017 y espera aprobación. La alternativa es código propio para cada sistema, con `unsafe`. En Windows añade dos bibliotecas pequeñas (`clipboard-win` y `error-code`, BSL-1.0).
@@ -99,7 +103,7 @@ Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No
 
 ## Sin hacer
 
-`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. Arrastrar la barra de un `Scroll` y moverlo con inercia; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
+`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. Arrastrar la barra de un `Scroll` y moverlo con inercia; probar en Linux y macOS. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
 
 El bloc de notas no pregunta antes de perder cambios sin guardar, y el diálogo de guardar no añade `.txt`.
 

@@ -922,6 +922,7 @@ dependencies = [
  "dryn-platform",
  "dryn-render",
  "dryn-text",
+ "png",
 ]
 
 [[package]]

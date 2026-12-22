@@ -4,10 +4,11 @@
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::thread::{Builder, JoinHandle};
 
 use dryn_core::{Event, Semantics};
-use dryn_render::gpu::Gpu;
-use dryn_render::{DrawList, cpu};
+use dryn_render::gpu::{Found, Gpu, Link};
+use dryn_render::{DrawList, RenderError, cpu};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
@@ -135,21 +136,27 @@ fn cpu_screen(window: &Arc<Window>) -> Result<Screen, PlatformError> {
     Ok(Screen::Cpu(surface))
 }
 
-/// The GPU if possible, otherwise the CPU.
-fn open_screen(window: &Arc<Window>, force_cpu: bool) -> Result<(Screen, Backend), PlatformError> {
-    let why = if force_cpu {
-        "asked for the CPU".to_owned()
-    } else {
-        let size = window.inner_size();
-        match Gpu::new(Arc::clone(window), size.width, size.height) {
-            Ok(gpu) => {
-                let backend = Backend::Gpu(gpu.name().to_owned());
-                return Ok((Screen::Gpu(Box::new(gpu)), backend));
-            }
-            Err(e) => e.to_string(),
-        }
+/// Looks for a GPU in another thread, because it takes longer than the rest of the start. The
+/// answer arrives as an event of the window.
+fn find_gpu(
+    window: &Arc<Window>,
+    wake: EventLoopProxy<Wake>,
+) -> Result<JoinHandle<()>, RenderError> {
+    let link = Link::new(Arc::clone(window))?;
+    let find = move || {
+        // It only fails if the window has closed.
+        let _ = wake.send_event(Wake::Gpu(Box::new(link.find())));
     };
-    Ok((cpu_screen(window)?, Backend::Cpu(why)))
+    let thread = Builder::new().name("gpu".to_owned()).spawn(find);
+    thread.map_err(|e| RenderError::Gpu(e.to_string()))
+}
+
+/// The search for a GPU.
+enum Search {
+    /// It starts after the first frame, which the CPU draws, so that the window shows soon.
+    Later,
+    Running(JoinHandle<()>),
+    Ended,
 }
 
 /// Draws on the CPU and copies the image to the window.
@@ -186,6 +193,7 @@ struct Runner<'a, A, R> {
     /// Opened the first time it is used.
     clipboard: Option<arboard::Clipboard>,
     screen: Option<Screen>,
+    search: Search,
     jobs: Jobs,
     wake: EventLoopProxy<Wake>,
     access: Option<Access>,
@@ -208,9 +216,12 @@ where
         let wake = self.wake.clone();
         let adapter = accesskit_winit::Adapter::with_event_loop_proxy(events, &window, wake);
         self.access = Some(Access::new(adapter));
-        let (screen, backend) = open_screen(&window, self.options.force_cpu)?;
+        let screen = cpu_screen(&window)?;
+        if self.options.force_cpu {
+            self.search = Search::Ended;
+            (self.ready)(&Backend::Cpu("asked for the CPU".to_owned()));
+        }
         window.set_visible(true);
-        (self.ready)(&backend);
         window.request_redraw();
         self.screen = Some(screen);
         self.window = Some(window);
@@ -285,7 +296,43 @@ where
             Screen::Cpu(surface) => present_cpu(surface, &list, size.width, size.height)?,
         };
         self.frames += u64::from(shown);
+        if shown && matches!(self.search, Search::Later) {
+            match find_gpu(window, self.wake.clone()) {
+                Ok(thread) => self.search = Search::Running(thread),
+                Err(e) => self.stay_on_cpu(&e),
+            }
+        }
         self.tell();
+        Ok(())
+    }
+
+    fn stay_on_cpu(&mut self, why: &RenderError) {
+        self.search = Search::Ended;
+        (self.ready)(&Backend::Cpu(why.to_string()));
+    }
+
+    /// Goes on with the GPU, if there is one.
+    fn change_to(&mut self, found: Result<Found, RenderError>) -> Result<(), PlatformError> {
+        self.search = Search::Ended;
+        let Some(window) = &self.window else {
+            return Ok(());
+        };
+        // Both cannot have the window at the same time.
+        self.screen = None;
+        let size = window.inner_size();
+        match found.and_then(|found| found.open(size.width, size.height)) {
+            Ok(gpu) => {
+                (self.ready)(&Backend::Gpu(gpu.name().to_owned()));
+                self.screen = Some(Screen::Gpu(Box::new(gpu)));
+            }
+            Err(e) => {
+                self.screen = Some(cpu_screen(window)?);
+                self.stay_on_cpu(&e);
+            }
+        }
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
         Ok(())
     }
 
@@ -384,6 +431,11 @@ where
                 let changed = self.app.job_done(id, answer);
                 self.after(events, changed);
             }
+            Wake::Gpu(found) => {
+                if let Err(e) = self.change_to(*found) {
+                    self.stop(events, e);
+                }
+            }
             Wake::Access(event) => self.listen(events, event.window_event),
         }
     }
@@ -427,7 +479,8 @@ where
 ///
 /// The app is borrowed, so it can be asked how it ended.
 ///
-/// `ready` is told what draws the window, and again if that changes.
+/// The CPU draws until the GPU is ready. Then `ready` is told what draws the window, and again
+/// if that changes.
 ///
 /// # Errors
 ///
@@ -452,6 +505,7 @@ pub fn run(
         text_cursor: None,
         clipboard: None,
         screen: None,
+        search: Search::Later,
         jobs: Jobs::new(events.create_proxy()),
         wake: events.create_proxy(),
         access: None,
@@ -460,6 +514,10 @@ pub fn run(
     };
     let ended = events.run_app(&mut runner).map_err(window_error);
     runner.jobs.finish();
+    if let Search::Running(thread) = runner.search {
+        // The program must not end while the driver is starting.
+        let _ = thread.join();
+    }
     ended?;
     match runner.failure {
         Some(e) => Err(e),

@@ -794,12 +794,16 @@ where
         self.scroll_by(index, 0.0);
         let offset = self.scrolled.get(index).copied().unwrap_or(0.0);
 
-        // The ring of a button that touches the side needs some room.
+        // The ring of a button that touches the side needs some room. Above and below there is
+        // only room at the ends, where nothing else can show.
         let ring = RING * painting.scale;
+        let above = if offset == 0.0 { ring } else { 0.0 };
+        let below = if offset >= overflow { ring } else { 0.0 };
         let shown = Area {
             x: area.x - ring,
+            y: area.y - above,
             width: area.width + ring,
-            ..area
+            height: area.height + above + below,
         };
         let clip = painting.clip_to(clip(shown, ring));
         let around = painting.scroller.replace(index);

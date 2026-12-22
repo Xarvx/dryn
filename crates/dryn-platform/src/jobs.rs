@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{Builder, JoinHandle};
 
+use dryn_render::RenderError;
+use dryn_render::gpu::Found;
 use rfd::AsyncFileDialog;
 use winit::event_loop::EventLoopProxy;
 use winit::window::Window;
@@ -43,10 +45,11 @@ pub(crate) struct Done {
 }
 
 /// Something that wakes the window up from another thread.
-#[derive(Debug)]
 pub(crate) enum Wake {
     Done(Done),
     Access(accesskit_winit::Event),
+    /// The search for a GPU has ended.
+    Gpu(Box<Result<Found, RenderError>>),
 }
 
 impl From<Done> for Wake {
