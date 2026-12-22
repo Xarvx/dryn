@@ -1,4 +1,4 @@
-<!-- source: docs/payload-spec.md | hash: 756e12df0d8e5965 -->
+<!-- source: docs/payload-spec.md | hash: 99fb8c89a48e42d7 -->
 
 # Payload y plantillas de Dryn (borrador 0.2)
 
@@ -110,7 +110,7 @@ La cola permite encontrar el payload cuando está al final de un archivo (modo o
 
 ### Índice (TOC)
 
-- Lista ordenada de entradas.
+- Lista ordenada de entradas, en CBOR.
 - Cada entrada: `name`, `kind`, `offset`, `stored_len`, `raw_len`, `codec`, `hash`.
 - `codec`: `none` o `zstd`.
 - `hash`: BLAKE3 completo del contenido sin comprimir.
@@ -138,7 +138,8 @@ La cola permite encontrar el payload cuando está al final de un archivo (modo o
   - `min_runtime`.
 
 **`bytecode`**
-- Un trozo por módulo de DScript.
+- Un trozo por módulo de DScript. **Por ahora, uno para todo el programa**, `bytecode/app`, en `postcard` (registro 0023).
+- Un runtime solo ejecuta su misma versión de bytecode.
 - Cada trozo contiene: constantes, funciones, tipos y metadatos de visibilidad.
 - Incluye la información que necesita el verificador de la VM.
 - Compresión: `zstd`.
@@ -268,7 +269,8 @@ icons = "res/mipmap-*/ic_launcher.png"
 - Cada plantilla es un archivo: `dryn-template-<versión>-<destino>-<perfil>.tar.zst`.
 - Cada versión publica una lista de sumas `SHA256SUMS` firmada.
 - El CLI lleva la clave pública para verificar la firma.
-- La caché local está en `~/.dryn/templates/`.
+- La caché local está en `~/.dryn/templates/`. La variable `DRYN_HOME` cambia `~/.dryn`.
+- `cargo xtask template` hace la plantilla de este equipo y la pone ahí, para quien desarrolla Dryn.
 - Sin conexión, `dryn export` usa la caché.
 - Si falta una plantilla y no hay red, el CLI lo dice y explica cómo obtenerla.
 
@@ -308,7 +310,14 @@ Procesado y firma:
 - Modo `overlay`: agrega el payload al final del ejecutable.
 - Parcha icono y metadatos de versión.
 - Firma Authenticode es opcional.
-- **Firma después de inyectar.**
+- **Firma después de inyectar.** El runtime salta la firma para encontrar el payload.
+
+Reglas precisas **[Decidido]** (registro 0023):
+
+- `dryn export windows [proyecto]` da un `.exe` para procesadores de 64 bits, en `build/windows/` dentro del proyecto.
+- `dryn build [proyecto]` deja el `.dpk` en `build/`.
+- Solo se puede exportar un proyecto. Su `dryn.toml` necesita `id` y `version`, de uno a cuatro números.
+- La ventana empieza en 800 x 600. `dryn.toml` todavía no puede cambiarlo.
 
 **[Riesgo]** Parchear iconos y metadatos del ejecutable de Windows en Rust puro.
 

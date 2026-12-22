@@ -9,6 +9,9 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn-runtime` is also a program: it runs the app at the end of its own file. It starts windowed apps and console programs. An error shows in a dialog of the system.
 - `cargo xtask template`: compiles the runtime and leaves the template, with its hashes and the licenses of what it contains, in `~/.dryn/templates` (or in `DRYN_HOME`).
 - `dryn export windows [project]`: writes `build/windows/<name>.exe` and `THIRD-PARTY-LICENSES.txt`, with the name and version that Windows shows. Two exports give the same bytes.
+- `dryn build` writes only the `.dpk`, and `dryn inspect` shows what a `.dpk` or an exported `.exe` contains and checks it.
+- A signed `.exe` finds its app: the signature that follows it is skipped. Tried with `signtool` and a test certificate.
+- Private fields (left from M2): each access says the type of the value. The verifier checks that the field is public or that the function is a method of that type, and the machine checks that the value really is of that type. Creating a `type` with private fields from another file is rejected too.
 - Programs carry the C runtime (`crt-static`): without it, the `.exe` asked for `VCRUNTIME140.dll`, which a new Windows does not have.
 
 ## Try it
@@ -18,22 +21,14 @@ cargo xtask template
 cargo run --release -p dryn-cli -- export windows examples/notes
 ```
 
-## Provisional rules
+## Rules
 
-The documents do not say these; they wait for approval:
-
-- The target is called `windows` and gives an `.exe` for 64-bit processors.
-- The result goes to `build/<target>` inside the project, a folder that `dryn new` already ignores.
-- Only a project can be exported, and its `dryn.toml` needs `id` and `version`. A version is one to four numbers.
-- `DRYN_HOME` changes the folder `~/.dryn`.
-- The window of an app starts at 800 x 600. `dryn.toml` cannot change it yet.
-- An app can only be run by a runtime with its same bytecode version.
-- The index of the `.dpk` is CBOR. The bytecode uses `postcard`.
+The rules that were provisional here were accepted with record 0023. They are now in `docs/payload-spec.md`.
 
 ## Against the specification
 
 - The header of the `.dpk` said 64 bytes, but its fields added up to 62. The reserved part is now 8 bytes instead of 6.
-- `docs/payload-spec.md` asks for one chunk of bytecode for each module, loaded when needed. For now there is **one for the whole program**: it is small, and separate chunks need to be linked at the start.
+- `docs/payload-spec.md` asks for one chunk of bytecode for each module, loaded when needed. For now there is **one for the whole program**: it is small, and separate chunks need to be linked at the start. Accepted in record 0023.
 
 ## Measurements
 
@@ -49,10 +44,10 @@ Copied alone to an empty folder, it opens and closes well. If a byte of the app 
 
 ## Not done
 
-- AppImage, and `dryn inspect` and `dryn build`.
-- The verifier does not check access to private fields. Record 0016 left it for M4.
+- AppImage.
+- `dryn inspect --json`.
 - The icon: `dryn.toml` has no way to name one yet. The app shows the one of Windows.
-- Signing. A signature is written after the payload, and the reader does not skip it yet: **a signed `.exe` would not find its app.**
+- Signing from `dryn export`. For now it takes an external tool, such as `signtool`.
 - Templates that are published, downloaded and signed, and the CI that makes them. Where they are published is **[Open]**.
 - `dev` templates, the name of the app in several languages, and fuzzing with `cargo-fuzz`.
 - The `.exe` has not been tried on another computer nor with an antivirus. Without a signature, Windows may warn when it is downloaded.

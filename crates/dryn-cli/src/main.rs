@@ -27,7 +27,9 @@ const USAGE: &str = "usage:
   dryn run [file.ds | project]
   dryn check [file.ds | project]...
   dryn fmt [--check] [file.ds | folder]...
+  dryn build [project]
   dryn export windows [project]
+  dryn inspect <file.dpk | app.exe>
   dryn --version";
 
 fn read(path: &str) -> Result<String, String> {
@@ -255,6 +257,10 @@ fn command(args: &[String]) -> Outcome {
         Some((cmd, [target, project @ ..])) if cmd == "export" && project.len() <= 1 => {
             export::export(target, project.first().map_or(".", String::as_str))
         }
+        Some((cmd, project)) if cmd == "build" && project.len() <= 1 => {
+            export::build(project.first().map_or(".", String::as_str))
+        }
+        Some((cmd, [file])) if cmd == "inspect" => export::inspect(file),
         Some((cmd, rest)) if cmd == "fmt" => project::fmt(rest),
         _ => {
             eprintln!("{USAGE}");

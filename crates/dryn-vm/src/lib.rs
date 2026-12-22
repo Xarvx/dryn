@@ -13,7 +13,7 @@ mod vm;
 
 pub use bytecode::{
     BinOp, Class, Component, Constant, Function, Instr, Listener, Native, OnError, Program,
-    Property, Reg, Step, Trigger, Widget,
+    Property, Reg, Shape, Step, Trigger, Widget,
 };
 pub use encode::{BYTECODE_VERSION, DecodeError};
 pub use value::{Dict, Items, Key, Object, Value};

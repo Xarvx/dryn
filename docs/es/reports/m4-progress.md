@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m4-progress.md | hash: 5d01f0cb395ac050 -->
+<!-- source: docs/reports/m4-progress.md | hash: 4cf580a78b5c56e5 -->
 
 # Avance de M4
 
@@ -11,6 +11,9 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - `dryn-runtime` es también un programa: ejecuta la app que hay al final de su propio archivo. Abre apps con ventana y programas de consola. Un error se muestra en un diálogo del sistema.
 - `cargo xtask template`: compila el runtime y deja la plantilla, con sus hashes y las licencias de lo que contiene, en `~/.dryn/templates` (o en `DRYN_HOME`).
 - `dryn export windows [proyecto]`: escribe `build/windows/<nombre>.exe` y `THIRD-PARTY-LICENSES.txt`, con el nombre y la versión que muestra Windows. Dos exportaciones dan los mismos bytes.
+- `dryn build` escribe solo el `.dpk`, y `dryn inspect` muestra lo que contiene un `.dpk` o un `.exe` exportado y lo comprueba.
+- Un `.exe` firmado encuentra su app: se salta la firma que va detrás. Probado con `signtool` y un certificado de prueba.
+- Campos privados (pendiente de M2): cada acceso dice el tipo del valor. El verificador comprueba que el campo sea público o que la función sea un método de ese tipo, y la máquina comprueba que el valor sea de verdad de ese tipo. También se rechaza crear desde otro archivo un `type` con campos privados.
 - Los programas llevan dentro el runtime de C (`crt-static`): sin él, el `.exe` pedía `VCRUNTIME140.dll`, que un Windows nuevo no tiene.
 
 ## Pruébalo
@@ -20,22 +23,14 @@ cargo xtask template
 cargo run --release -p dryn-cli -- export windows examples/notes
 ```
 
-## Reglas provisionales
+## Reglas
 
-Los documentos no las dicen; esperan aprobación:
-
-- El destino se llama `windows` y da un `.exe` para procesadores de 64 bits.
-- El resultado va a `build/<destino>` dentro del proyecto, una carpeta que `dryn new` ya ignora.
-- Solo se puede exportar un proyecto, y su `dryn.toml` necesita `id` y `version`. Una versión son de uno a cuatro números.
-- `DRYN_HOME` cambia la carpeta `~/.dryn`.
-- La ventana de una app empieza en 800 x 600. `dryn.toml` todavía no puede cambiarlo.
-- Una app solo la puede ejecutar un runtime con su misma versión de bytecode.
-- El índice del `.dpk` es CBOR. El bytecode usa `postcard`.
+Las reglas que aquí eran provisionales se aceptaron con el registro 0023. Ahora están en `docs/payload-spec.md`.
 
 ## Frente a la especificación
 
 - La cabecera del `.dpk` decía 64 bytes, pero sus campos sumaban 62. La parte reservada es ahora de 8 bytes en vez de 6.
-- `docs/payload-spec.md` pide un trozo de bytecode por cada módulo, cargado cuando haga falta. Por ahora hay **uno para todo el programa**: es pequeño, y los trozos separados hay que enlazarlos al arrancar.
+- `docs/payload-spec.md` pide un trozo de bytecode por cada módulo, cargado cuando haga falta. Por ahora hay **uno para todo el programa**: es pequeño, y los trozos separados hay que enlazarlos al arrancar. Aceptado en el registro 0023.
 
 ## Medidas
 
@@ -51,10 +46,10 @@ Copiado solo a una carpeta vacía, abre y cierra bien. Si cambia un byte de la a
 
 ## Sin hacer
 
-- AppImage, y `dryn inspect` y `dryn build`.
-- El verificador no comprueba el acceso a campos privados. El registro 0016 lo dejó para M4.
+- AppImage.
+- `dryn inspect --json`.
 - El icono: `dryn.toml` aún no tiene forma de nombrar uno. La app muestra el de Windows.
-- Firmar. Una firma se escribe después del payload, y el lector todavía no la salta: **un `.exe` firmado no encontraría su app.**
+- Firmar desde `dryn export`. Por ahora hace falta una herramienta externa, como `signtool`.
 - Plantillas publicadas, descargadas y firmadas, y la CI que las hace. Dónde se publican está **[Abierto]**.
 - Plantillas `dev`, el nombre de la app en varios idiomas, y fuzzing con `cargo-fuzz`.
 - El `.exe` no se ha probado en otro equipo ni con un antivirus. Sin firma, Windows puede avisar al descargarlo.

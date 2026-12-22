@@ -212,7 +212,7 @@ impl<'a> Tables<'a> {
             dst,
             start,
             count: count(fields.len()),
-            class: self.records[id].class.unwrap_or_default(),
+            class: count(id),
         });
         b.emit(Instr::Return { src: Some(dst) });
         let header = Header {
@@ -580,10 +580,8 @@ impl<'a> Tables<'a> {
     /// copy of the variables around it.
     pub(super) fn spawn(&mut self, b: &mut Body, pos: Pos, task: Task<'a>) -> Res<()> {
         let (first, argc, mut inner) = Self::capture(b, pos)?;
-        inner.self_mutable = b.component
-            || b.self_mutable
-                && b.self_type
-                    .is_some_and(|id| self.records[id].class.is_some());
+        inner.self_mutable =
+            b.component || b.self_mutable && b.self_type.is_some_and(|id| self.records[id].by_ref);
         inner.is_async = true;
         inner.scopes.push(std::collections::HashMap::new());
         match task {

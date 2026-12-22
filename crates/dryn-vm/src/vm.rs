@@ -10,7 +10,9 @@ use std::rc::{Rc, Weak};
 
 use crate::value::Dead;
 use crate::verify::verify;
-use crate::{BinOp, Function, Instr, Items, Native, Object, OnError, Program, Reg, Step, Value};
+use crate::{
+    BinOp, Function, Instr, Items, Native, Object, OnError, Program, Reg, Shape, Step, Value,
+};
 use crate::{Dict, Key, Property, Trigger, Widget};
 
 /// Deepest chain of calls before the program stops.
@@ -840,13 +842,13 @@ fn step(
             dst,
             start,
             count,
-            record,
+            shape,
         } => {
             let items = Rc::new(Items(frame.range(*start, *count)?.to_vec()));
-            let v = if *record {
-                Value::Record(items)
-            } else {
-                Value::List(items)
+            let v = match shape {
+                Shape::List => Value::List(items),
+                Shape::Choice => Value::Record(None, items),
+                Shape::Type(class) => Value::Record(Some(*class), items),
             };
             frame.set(*dst, v)?;
         }
@@ -1110,7 +1112,14 @@ fn locate(frame: &Frame, value: &Value, step: Step) -> Result<At, Failure> {
     match (value, step) {
         (Value::List(items), Step::Index(r)) => position(frame, r, items.0.len()).map(At::Position),
         (Value::Map(_), Step::Index(r)) => Key::of(frame.get(r)?).map(At::Key).ok_or_else(bad),
-        (Value::Record(_) | Value::Object(_), Step::Field(i)) => Ok(At::Position(i as usize)),
+        (Value::Record(None, _), Step::Data(i)) => Ok(At::Position(i as usize)),
+        // The verifier decided with the type that the step names, so it has to be this one.
+        (Value::Record(Some(of), _), Step::Field { class, index }) if *of == class => {
+            Ok(At::Position(index as usize))
+        }
+        (Value::Object(object), Step::Field { class, index }) if object.class == class => {
+            Ok(At::Position(index as usize))
+        }
         _ => Err(bad()),
     }
 }
@@ -1119,7 +1128,9 @@ fn locate(frame: &Frame, value: &Value, step: Step) -> Result<At, Failure> {
 /// object, or `none`.
 fn child(value: &Value, at: &At) -> Result<Value, Failure> {
     let found = match (value, at) {
-        (Value::List(items) | Value::Record(items), At::Position(at)) => items.0.get(*at).cloned(),
+        (Value::List(items) | Value::Record(_, items), At::Position(at)) => {
+            items.0.get(*at).cloned()
+        }
         (Value::Object(object), At::Position(at)) => object
             .fields
             .try_borrow()
@@ -1139,7 +1150,7 @@ fn child(value: &Value, at: &At) -> Result<Value, Failure> {
 fn descend<'v>(mut slot: &'v mut Value, path: &[At]) -> Result<&'v mut Value, Failure> {
     for at in path {
         slot = match (slot, at) {
-            (Value::List(rc) | Value::Record(rc), At::Position(at)) => {
+            (Value::List(rc) | Value::Record(_, rc), At::Position(at)) => {
                 Rc::make_mut(rc).0.get_mut(*at).ok_or_else(bad)?
             }
             (Value::Map(rc), At::Key(key)) => Rc::make_mut(rc).slot(key),
@@ -1203,7 +1214,7 @@ fn show(
         }
         Value::Unit
         | Value::List(_)
-        | Value::Record(_)
+        | Value::Record(..)
         | Value::Map(_)
         | Value::Object(_)
         | Value::Weak(_) => {

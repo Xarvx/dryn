@@ -81,6 +81,35 @@ fn the_same_project_gives_the_same_file() {
 }
 
 #[test]
+fn a_payload_can_be_built_and_inspected() {
+    let root = folder("build");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/main.ds"), "print(1)\n").unwrap();
+    // The name tries to clear the terminal.
+    let manifest = "[app]\nid = \"a.b\"\nversion = \"1.2.3\"\nname = \"x\\u001b[2J\"\n";
+    std::fs::write(root.join("dryn.toml"), manifest).unwrap();
+    let path = root.to_str().unwrap();
+    assert_eq!(dryn(&root, &["build", path]), (true, String::new()));
+    let file = root.join("build/x_[2J.dpk");
+    let inspect = || {
+        let mut command = Command::new(PROGRAM);
+        let output = command.arg("inspect").arg(&file).output().unwrap();
+        let text = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+        (output.status.success(), text)
+    };
+    let (ok, text) = inspect();
+    assert!(ok && !text.contains('\u{1b}'), "{text}");
+    for part in ["a.b", "1.2.3", "console", "bytecode/app"] {
+        assert!(text.contains(part), "{text}");
+    }
+    let mut bytes = std::fs::read(&file).unwrap();
+    bytes[70] ^= 1;
+    std::fs::write(&file, bytes).unwrap();
+    let (ok, text) = inspect();
+    assert!(!ok && text.contains("damaged"), "{text}");
+}
+
+#[test]
 fn what_is_missing_is_explained() {
     let root = folder("export-wrong");
     std::fs::create_dir(root.join("src")).unwrap();

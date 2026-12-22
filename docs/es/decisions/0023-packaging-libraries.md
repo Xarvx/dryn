@@ -1,10 +1,10 @@
-<!-- source: docs/decisions/0023-packaging-libraries.md | hash: 2a44fa005be47cfa -->
+<!-- source: docs/decisions/0023-packaging-libraries.md | hash: 619c28614edb480e -->
 
-# 0023 — Bibliotecas para empaquetar (M4)
+# 0023 — Bibliotecas y primeras reglas para empaquetar (M4)
 
-- Estado: **Propuesta**
+- Estado: **Aceptada**
 - Fecha: 2026-12-22
-- Decidido por: espera a Xarvox (dueño del proyecto)
+- Decidido por: Xarvox (dueño del proyecto)
 
 ## Contexto
 
@@ -23,6 +23,11 @@
 | Datos de versión en el `.exe` | `editpe`, probada en M1 | BSD-2-Clause |
 
 Dryn lee y escribe el contenedor por sí mismo: es corto.
+
+También se acepta, y ya está en `docs/payload-spec.md`:
+
+- El bytecode de una app es por ahora un solo trozo para todo el programa, en vez de uno por módulo.
+- Las reglas sobre nombres, sitios y versiones de `dryn export windows` (secciones 4, 6 y 7).
 
 ## Consecuencias
 

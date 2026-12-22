@@ -243,6 +243,48 @@ fn bytes<const N: usize>(from: &[u8], at: usize) -> [u8; N] {
     std::array::from_fn(|i| from[at + i])
 }
 
+/// Where the signature of a Windows executable starts, if it has one. It is written after the
+/// payload.
+fn signature(source: &dyn ReadAt) -> Option<u64> {
+    let number = |at: u64| {
+        let mut number = [0; 4];
+        source.read_at(at, &mut number).ok()?;
+        Some(u32::from_le_bytes(number))
+    };
+    if number(0)? & 0xffff != 0x5a4d {
+        return None; // Not `MZ`.
+    }
+    let pe = u64::from(number(0x3c)?);
+    if number(pe)? != 0x4550 {
+        return None; // Not `PE`.
+    }
+    // The list of tables is 112 bytes into the header of 64-bit programs, and the one of
+    // signatures is the fifth. Unlike the others, it says a place in the file.
+    let table = pe + 24 + 112 + 4 * 8;
+    let is_64_bit = number(pe + 24)? & 0xffff == 0x20b;
+    Some(u64::from(number(table)?)).filter(|at| is_64_bit && *at != 0)
+}
+
+/// What a payload says about the program that can read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Versions {
+    /// Version of the format.
+    pub format: [u16; 2],
+    /// Version of the bytecode.
+    pub bytecode: u16,
+    /// The oldest runtime that works.
+    pub runtime: [u16; 3],
+}
+
+/// The size of an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    /// In the file.
+    pub stored: u64,
+    /// Once it is read.
+    pub raw: u64,
+}
+
 /// An open payload. Entries are read when they are needed.
 pub struct Payload {
     source: Box<dyn ReadAt + Send + Sync>,
@@ -251,6 +293,7 @@ pub struct Payload {
     end: u64,
     index: Vec<Entry>,
     manifest: Manifest,
+    versions: Versions,
 }
 
 impl Payload {
@@ -264,12 +307,40 @@ impl Payload {
         source: Box<dyn ReadAt + Send + Sync>,
         bytecode_version: u16,
     ) -> Result<Self, PayloadError> {
-        let total = source.len()?;
-        let trailer_at = total
-            .checked_sub(TRAILER as u64)
-            .ok_or(PayloadError::Missing)?;
-        let mut trailer = [0; TRAILER];
-        source.read_at(trailer_at, &mut trailer)?;
+        let payload = Self::inspect(source)?;
+        let Versions {
+            bytecode, runtime, ..
+        } = payload.versions;
+        if runtime > major_minor_patch() {
+            let [major, minor, patch] = runtime;
+            return Err(PayloadError::Version(format!("{major}.{minor}.{patch}")));
+        }
+        if bytecode != bytecode_version {
+            return Err(PayloadError::Version(format!("bytecode {bytecode}")));
+        }
+        Ok(payload)
+    }
+
+    /// Opens a payload to look at it, even if this version of Dryn cannot run it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PayloadError`] if there is none, it is damaged or its format is another.
+    pub fn inspect(source: Box<dyn ReadAt + Send + Sync>) -> Result<Self, PayloadError> {
+        let mut total = source.len()?;
+        let trailer_at = |total: u64| {
+            let at = total.checked_sub(TRAILER as u64);
+            let mut trailer = [0; TRAILER];
+            source.read_at(at.ok_or(PayloadError::Missing)?, &mut trailer)?;
+            Ok::<_, PayloadError>(trailer)
+        };
+        let mut trailer = trailer_at(total)?;
+        if !trailer.starts_with(MAGIC_END) {
+            total = signature(&*source)
+                .filter(|at| *at < total)
+                .ok_or(PayloadError::Missing)?;
+            trailer = trailer_at(total)?;
+        }
         if !trailer.starts_with(MAGIC_END) {
             return Err(PayloadError::Missing);
         }
@@ -290,14 +361,11 @@ impl Payload {
         if short(8) != FORMAT_MAJOR {
             return Err(PayloadError::Version(format!("format {}", short(8))));
         }
-        let needed = [short(18), short(20), short(22)];
-        if needed > major_minor_patch() {
-            let [major, minor, patch] = needed;
-            return Err(PayloadError::Version(format!("{major}.{minor}.{patch}")));
-        }
-        if short(12) != bytecode_version {
-            return Err(PayloadError::Version(format!("bytecode {}", short(12))));
-        }
+        let versions = Versions {
+            format: [short(8), short(10)],
+            bytecode: short(12),
+            runtime: [short(18), short(20), short(22)],
+        };
 
         let mut payload = Self {
             source,
@@ -314,6 +382,7 @@ impl Payload {
                 window: None,
                 limit: MAX_TABLE,
             },
+            versions,
         };
         let index_length = u64::from_le_bytes(bytes(&header, 32));
         if index_length > MAX_TABLE {
@@ -348,9 +417,21 @@ impl Payload {
         &self.manifest
     }
 
-    /// The names of the entries, in order.
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.index.iter().map(|e| e.name.as_str())
+    /// What can read it.
+    #[must_use]
+    pub fn versions(&self) -> Versions {
+        self.versions
+    }
+
+    /// The names of the entries, in order, and their sizes.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, Size)> {
+        self.index.iter().map(|e| {
+            let size = Size {
+                stored: e.stored_len,
+                raw: e.raw_len,
+            };
+            (e.name.as_str(), size)
+        })
     }
 
     /// Reads an entry and checks it.
@@ -361,7 +442,13 @@ impl Payload {
     pub fn read(&self, name: &str) -> Result<Vec<u8>, PayloadError> {
         let place = self.index.binary_search_by(|e| e.name.as_str().cmp(name));
         let entry = &self.index[place.map_err(|_| Damaged("something is missing"))?];
-        if entry.raw_len > self.manifest.limit {
+        // The manifest does not limit itself: it can be larger than a small app.
+        let limit = if name == MANIFEST {
+            MAX_TABLE
+        } else {
+            self.manifest.limit
+        };
+        if entry.raw_len > limit {
             return Err(PayloadError::TooLarge(name.to_owned()));
         }
         let size = usize::try_from(entry.raw_len).map_err(|_| Damaged("size"))?;
@@ -432,7 +519,7 @@ mod tests {
             assert_eq!(payload.manifest(), &expected);
             assert_eq!(payload.manifest().title(), "Notas");
             let names = ["assets/a.png", "assets/z.png", "bytecode/app", "manifest"];
-            assert!(payload.names().eq(names));
+            assert!(payload.entries().map(|(n, _)| n).eq(names));
             assert_eq!(payload.read("bytecode/app").unwrap().len(), 500);
             assert_eq!(payload.read("assets/z.png").unwrap(), b"picture");
             let place = payload.index.iter().find(|e| e.name == "assets/z.png");
@@ -458,6 +545,15 @@ mod tests {
     }
 
     #[test]
+    fn the_manifest_can_be_larger_than_the_app() {
+        let small = write(manifest(), 7, &[(Kind::Bytecode, "bytecode/app", b"x")]);
+        let payload = open(small.unwrap()).unwrap();
+        assert_eq!(payload.manifest().limit, 1);
+        assert!(payload.read(MANIFEST).unwrap().len() > 1);
+        assert_eq!(payload.read("bytecode/app").unwrap(), b"x");
+    }
+
+    #[test]
     fn versions_are_checked() {
         let version = |r| matches!(r, Err(PayloadError::Version(_)));
         assert!(version(with_header(8, &[2])));
@@ -468,12 +564,44 @@ mod tests {
     }
 
     #[test]
+    fn a_payload_of_another_version_can_be_inspected() {
+        let mut file = example();
+        file[12] = 8;
+        let payload = Payload::inspect(Box::new(file)).unwrap();
+        assert_eq!(payload.versions().bytecode, 8);
+        assert_eq!(payload.manifest().version, "0.1.0");
+    }
+
+    #[test]
+    fn a_signature_after_the_payload_is_skipped() {
+        // The parts of a 64-bit Windows program that say where its signature is.
+        let mut program = vec![0; 512];
+        program[..2].copy_from_slice(b"MZ");
+        program[0x3c] = 0x80;
+        program[0x80..0x82].copy_from_slice(b"PE");
+        program[0x98..0x9a].copy_from_slice(&0x20b_u16.to_le_bytes());
+        let end = program.len() + example().len();
+        let signed = |at: usize| {
+            let mut program = program.clone();
+            let at = u32::try_from(at).unwrap().to_le_bytes();
+            program[0x128..0x12c].copy_from_slice(&at);
+            [program, example(), b"signature".repeat(9)].concat()
+        };
+        let payload = open(signed(end)).unwrap();
+        assert_eq!(payload.read("bytecode/app").unwrap().len(), 500);
+        for wrong in [0, 5, end - 1, end + 1, end + 9999] {
+            let error = open(signed(wrong));
+            assert!(matches!(error, Err(PayloadError::Missing)), "{wrong}");
+        }
+    }
+
+    #[test]
     fn damage_never_panics_nor_passes() {
         let good = example();
         assert!(matches!(open(Vec::new()), Err(PayloadError::Missing)));
         let read = |bytes: Vec<u8>| -> Result<Vec<Vec<u8>>, PayloadError> {
             let payload = open(bytes)?;
-            let names: Vec<String> = payload.names().map(str::to_owned).collect();
+            let names: Vec<String> = payload.entries().map(|(n, _)| n.to_owned()).collect();
             names.iter().map(|n| payload.read(n)).collect()
         };
         let expected = read(good.clone()).unwrap();

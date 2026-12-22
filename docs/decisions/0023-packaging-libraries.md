@@ -1,8 +1,8 @@
-# 0023 — Libraries for packaging (M4)
+# 0023 — Libraries and first rules for packaging (M4)
 
-- Status: **Proposal**
+- Status: **Accepted**
 - Date: 2026-12-22
-- Decided by: waits for Xarvox (project owner)
+- Decided by: Xarvox (project owner)
 
 ## Context
 
@@ -21,6 +21,11 @@
 | Version data in the `.exe` | `editpe`, tried in M1 | BSD-2-Clause |
 
 Dryn reads and writes the container itself: it is short.
+
+Also accepted, now in `docs/payload-spec.md`:
+
+- The bytecode of an app is one chunk for the whole program for now, instead of one for each module.
+- The rules about names, places and versions of `dryn export windows` (sections 4, 6 and 7).
 
 ## Consequences
 

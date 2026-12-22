@@ -8,7 +8,7 @@ mod template;
 #[cfg(feature = "export")]
 mod windows;
 
-pub use dpk::{Kind, Manifest, Payload, PayloadError, Window, write};
+pub use dpk::{Kind, Manifest, Payload, PayloadError, Size, Versions, Window, write};
 #[cfg(feature = "export")]
 pub use template::{Target, Template, TemplateError, folder, home, seal};
 #[cfg(feature = "export")]

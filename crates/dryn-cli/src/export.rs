@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Zlib
 
-//! `dryn export`: puts an app into a template. The stages are in section 3 of
+//! `dryn build`, `dryn export` and `dryn inspect`: apps as files. The stages are in section 3 of
 //! `docs/payload-spec.md`.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::time::Instant;
 
-use dryn_pack::{AppMeta, Kind, Manifest, Payload, Target, Template, TemplateError, Window};
-use dryn_vm::{BYTECODE_VERSION, Program};
+use dryn_pack::{
+    AppMeta, Kind, Manifest, Payload, Target, Template, TemplateError, Versions, Window,
+};
+use dryn_vm::BYTECODE_VERSION;
 
 use crate::project;
 
@@ -39,12 +43,67 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
-/// The payload of a program.
-fn payload(mut program: Program, manifest: Manifest) -> Result<Vec<u8>, String> {
+/// A project, compiled and packed.
+struct Packed {
+    title: String,
+    version: String,
+    console: bool,
+    payload: Vec<u8>,
+}
+
+fn pack(project: &str) -> Result<Packed, String> {
+    let entry = project::entry(project)?;
+    let missing = |key| format!("{project}: `dryn.toml` needs `{key}` in `[app]` to export");
+    let app = entry
+        .app
+        .clone()
+        .ok_or("only a project can be exported: a folder with `dryn.toml`")?;
+    let id = app.id.ok_or_else(|| missing("id"))?;
+    let version = app.version.ok_or_else(|| missing("version"))?;
+
+    let mut program = crate::build(&entry)?.program;
+    let console = program.app.is_none();
     program.remove_debug();
     let code = program.encode().map_err(|e| e.to_string())?;
+    let manifest = Manifest {
+        app_id: id,
+        name: app.names,
+        version: version.clone(),
+        entry: match &entry.component {
+            Some(component) => format!("{}.{component}", entry.module),
+            None => entry.module.clone(),
+        },
+        languages: app.languages,
+        default_language: app.language,
+        window: (!console).then_some(Window {
+            width: crate::WINDOW.0,
+            height: crate::WINDOW.1,
+        }),
+        limit: 0,
+    };
     let entries = [(Kind::Bytecode, "bytecode/app", code.as_slice())];
-    dryn_pack::write(manifest, BYTECODE_VERSION, &entries).map_err(|e| e.to_string())
+    let payload =
+        dryn_pack::write(manifest, BYTECODE_VERSION, &entries).map_err(|e| e.to_string())?;
+    Ok(Packed {
+        title: entry.title,
+        version,
+        console,
+        payload,
+    })
+}
+
+fn create_folder(folder: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))
+}
+
+/// `dryn build`: only the payload.
+fn dpk(project: &str) -> Result<(PathBuf, usize), String> {
+    let packed = pack(project)?;
+    let folder = Path::new(project).join("build");
+    create_folder(&folder)?;
+    let path = folder.join(format!("{}.dpk", file_name(&packed.title)));
+    write(&path, &packed.payload)?;
+    Ok((path, packed.payload.len()))
 }
 
 fn template(target: Target) -> Result<Template, String> {
@@ -61,55 +120,55 @@ fn template(target: Target) -> Result<Template, String> {
 
 /// Exports the project and returns the file it wrote.
 fn windows(project: &str) -> Result<(PathBuf, usize), String> {
-    let entry = project::entry(project)?;
-    let missing = |key| format!("{project}: `dryn.toml` needs `{key}` in `[app]` to export");
-    let app = entry
-        .app
-        .clone()
-        .ok_or("only a project can be exported: a folder with `dryn.toml`")?;
-    let id = app.id.ok_or_else(|| missing("id"))?;
-    let version = app.version.ok_or_else(|| missing("version"))?;
-
-    let built = crate::build(&entry)?;
-    let console = built.program.app.is_none();
-    let bytes = payload(
-        built.program,
-        Manifest {
-            app_id: id,
-            name: app.names,
-            version: version.clone(),
-            entry: match &entry.component {
-                Some(component) => format!("{}.{component}", entry.module),
-                None => entry.module.clone(),
-            },
-            languages: app.languages,
-            default_language: app.language,
-            window: (!console).then_some(Window {
-                width: crate::WINDOW.0,
-                height: crate::WINDOW.1,
-            }),
-            limit: 0,
-        },
-    )?;
-
+    let packed = pack(project)?;
     let template = template(Target::WindowsX64)?;
     let meta = AppMeta {
-        name: &entry.title,
-        version: &version,
-        console,
+        name: &packed.title,
+        version: &packed.version,
+        console: packed.console,
     };
-    let app = dryn_pack::windows(&template.executable, &bytes, meta).map_err(|e| e.to_string())?;
+    let app = dryn_pack::windows(&template.executable, &packed.payload, meta)
+        .map_err(|e| e.to_string())?;
     // What was written can be read again.
     Payload::open(Box::new(app.clone()), BYTECODE_VERSION)
         .and_then(|payload| payload.read("bytecode/app"))
         .map_err(|e| format!("the result is not valid: {e}"))?;
 
     let folder = Path::new(project).join("build").join("windows");
-    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    create_folder(&folder)?;
     write(&folder.join("THIRD-PARTY-LICENSES.txt"), &template.licenses)?;
-    let path = folder.join(format!("{}.exe", file_name(&entry.title)));
+    let path = folder.join(format!("{}.exe", file_name(&packed.title)));
     write(&path, &app)?;
     Ok((path, app.len()))
+}
+
+/// Says what was written, or why nothing was.
+fn report(started: Instant, result: Result<(PathBuf, usize), String>) -> ExitCode {
+    match result {
+        Ok((path, size)) => {
+            let time = started.elapsed().as_secs_f64();
+            println!("{}: {}, in {time:.1} s", path.display(), shown(size as u64));
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("dryn: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// A size for people.
+#[allow(clippy::cast_precision_loss)] // One decimal is shown.
+fn shown(bytes: u64) -> String {
+    match bytes as f64 / 1024.0 {
+        kb if kb < 1.0 => format!("{bytes} bytes"),
+        kb if kb < 1024.0 => format!("{kb:.1} KB"),
+        kb => format!("{:.1} MB", kb / 1024.0),
+    }
+}
+
+pub(crate) fn build(project: &str) -> ExitCode {
+    report(Instant::now(), dpk(project))
 }
 
 pub(crate) fn export(target: &str, project: &str) -> ExitCode {
@@ -118,19 +177,66 @@ pub(crate) fn export(target: &str, project: &str) -> ExitCode {
         eprintln!("dryn: cannot export to `{target}` yet; use `windows`");
         return ExitCode::from(2);
     }
-    match windows(project) {
-        Ok((path, size)) => {
-            #[allow(clippy::cast_precision_loss)] // One decimal is shown.
-            let size = size as f64 / (1024.0 * 1024.0);
-            println!(
-                "{}: {size:.1} MB, in {:.1} s",
-                path.display(),
-                started.elapsed().as_secs_f64()
-            );
+    report(started, windows(project))
+}
+
+/// Text from a file that may be hostile, without what could control the terminal.
+fn plain(text: &str) -> String {
+    text.escape_debug().to_string()
+}
+
+fn describe(path: &str) -> Result<String, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let payload = Payload::inspect(Box::new(Mutex::new(file))).map_err(|e| e.to_string())?;
+    let about = payload.manifest();
+    let Versions {
+        format: [major, minor],
+        bytecode,
+        runtime: [x, y, z],
+    } = payload.versions();
+    let names = about
+        .name
+        .iter()
+        .map(|(tag, name)| format!("{name} ({tag})"));
+    let window = about.window.as_ref().map_or_else(
+        || "none, it is a console program".to_owned(),
+        |w| format!("{} x {}", w.width, w.height),
+    );
+    let mut out = String::new();
+    for (key, value) in [
+        ("id", about.app_id.clone()),
+        ("name", names.collect::<Vec<_>>().join(", ")),
+        ("version", about.version.clone()),
+        ("entry", about.entry.clone()),
+        ("languages", about.languages.join(", ")),
+        ("default", about.default_language.clone()),
+        ("window", window),
+        ("format", format!("{major}.{minor}, bytecode {bytecode}")),
+        ("needs", format!("Dryn {x}.{y}.{z}")),
+    ] {
+        out.extend([format!("{key:<10} {}\n", plain(&value))]);
+    }
+    out += "\ncontent:\n";
+    for (name, size) in payload.entries() {
+        // Reading it checks its hash.
+        payload
+            .read(name)
+            .map_err(|e| format!("{}: {e}", plain(name)))?;
+        let (stored, raw) = (shown(size.stored), shown(size.raw));
+        out.extend([format!("  {:<24} {raw}, stored in {stored}\n", plain(name))]);
+    }
+    Ok(out)
+}
+
+/// `dryn inspect`: what a `.dpk` or an exported app contains.
+pub(crate) fn inspect(path: &str) -> ExitCode {
+    match describe(path) {
+        Ok(text) => {
+            print!("{text}");
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("dryn: {e}");
+            eprintln!("{path}: {e}");
             ExitCode::FAILURE
         }
     }

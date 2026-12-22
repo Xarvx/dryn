@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use dryn_dscript::{compile_program, parse};
-use dryn_vm::{Instr, Listener, Program, verify};
+use dryn_vm::{Class, Instr, Listener, Program, Shape, Step, verify};
 
 const LIB: &str = "pub ref type Safe:
     code = 7
@@ -74,6 +74,92 @@ fn private_types_cannot_be_created_from_another_file() {
     for instr in &mut p.functions[0].code {
         if let Instr::New { class, .. } = instr {
             *class = safe;
+        }
+    }
+    rejected(&p, "creating a type with private fields from another file");
+}
+
+/// Every field that `main` uses, in an instruction or in a path.
+fn fields(p: &mut Program) -> impl Iterator<Item = (&mut u32, &mut u32)> {
+    let code = p.functions[0].code.iter_mut();
+    let steps = code.flat_map(|i| match i {
+        Instr::Get { step, .. } => std::slice::from_mut(step),
+        Instr::Set { path, .. } | Instr::Push { path, .. } => path,
+        _ => &mut [],
+    });
+    steps.filter_map(|s| match s {
+        Step::Field { class, index } => Some((class, index)),
+        _ => None,
+    })
+}
+
+#[test]
+fn private_fields_cannot_be_used() {
+    let lib = "pub type Value:
+    hidden = 1
+    pub shown = 2
+pub ref type Object:
+    hidden = 3
+    pub shown = 4
+pub fn value() -> Value: return Value()
+pub fn object() -> Object: return Object()
+";
+    for (make, class) in [("value", "lib.Value"), ("object", "lib.Object")] {
+        for action in ["print(x.shown)", "x.shown = 5"] {
+            let main = format!("import lib\nvar x = lib.{make}()\n{action}\n");
+            let good = compile_program("main", parse(&main).unwrap(), None, |_| Ok(lib.to_owned()))
+                .unwrap()
+                .program;
+            assert_eq!(verify(&good), Ok(()));
+            dryn_vm::run(&good, &mut Vec::new()).unwrap();
+            let change = |to: fn(&mut u32, &mut u32)| {
+                let mut p = good.clone();
+                let mut changed = 0;
+                for (class, index) in fields(&mut p) {
+                    to(class, index);
+                    changed += 1;
+                }
+                assert_eq!(changed, 1, "{main}");
+                p
+            };
+            rejected(&change(|_, index| *index = 0), "use of a private field");
+            rejected(&change(|_, index| *index = 9), "unknown field");
+            rejected(&change(|class, _| *class = 9), "unknown class");
+
+            // It says that the value is of another type, where the field is public.
+            let mut lying = good.clone();
+            let own = u32::try_from(lying.classes.len()).unwrap();
+            lying.classes.push(Class {
+                fields: vec![true; 2],
+                ..Class::default()
+            });
+            for (class, index) in fields(&mut lying) {
+                (*class, *index) = (own, 0);
+            }
+            assert_eq!(verify(&lying), Ok(()));
+            let error = dryn_vm::run(&lying, &mut Vec::new()).unwrap_err();
+            assert_eq!(error.code, "R0100");
+
+            // It says that it is a method of the type.
+            let mut p = good.clone();
+            let of = p.classes.iter().position(|c| c.name == class);
+            p.functions[0].method_of = Some(u32::try_from(of.unwrap()).unwrap());
+            rejected(&p, "a method of a type of another file");
+        }
+    }
+}
+
+#[test]
+fn private_values_cannot_be_packed_from_another_file() {
+    let lib = "pub type Hidden:\n    code = 7\npub fn make() -> Hidden: return Hidden()\n";
+    let main = "import lib\ntype Mine:\n    pub a = 1\nlet h = lib.make()\nlet m = Mine()\n";
+    let mut p = compile_program("main", parse(main).unwrap(), None, |_| Ok(lib.to_owned()))
+        .unwrap()
+        .program;
+    let hidden = p.classes.iter().position(|c| c.name == "lib.Hidden");
+    for instr in &mut p.functions[0].code {
+        if let Instr::Pack { shape, .. } = instr {
+            *shape = Shape::Type(u32::try_from(hidden.unwrap()).unwrap());
         }
     }
     rejected(&p, "creating a type with private fields from another file");

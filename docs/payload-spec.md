@@ -108,7 +108,7 @@ The trailer allows finding the payload when it is at the end of a file (overlay 
 
 ### Index (TOC)
 
-- Ordered list of entries.
+- Ordered list of entries, in CBOR.
 - Each entry: `name`, `kind`, `offset`, `stored_len`, `raw_len`, `codec`, `hash`.
 - `codec`: `none` or `zstd`.
 - `hash`: full BLAKE3 of the uncompressed content.
@@ -136,7 +136,8 @@ The trailer allows finding the payload when it is at the end of a file (overlay 
   - `min_runtime`.
 
 **`bytecode`**
-- One chunk per DScript module.
+- One chunk per DScript module. **For now, one for the whole program**, `bytecode/app`, in `postcard` (record 0023).
+- A runtime only runs its same bytecode version.
 - Each chunk contains: constants, functions, types and visibility metadata.
 - It includes the information the VM verifier needs.
 - Compression: `zstd`.
@@ -266,7 +267,8 @@ icons = "res/mipmap-*/ic_launcher.png"
 - Each template is one file: `dryn-template-<version>-<target>-<profile>.tar.zst`.
 - Each version publishes a signed `SHA256SUMS` list.
 - The CLI carries the public key to verify the signature.
-- The local cache is at `~/.dryn/templates/`.
+- The local cache is at `~/.dryn/templates/`. The variable `DRYN_HOME` changes `~/.dryn`.
+- `cargo xtask template` makes the template of this computer and puts it there, for whoever develops Dryn.
 - Without a connection, `dryn export` uses the cache.
 - If a template is missing and there is no network, the CLI says so and explains how to get it.
 
@@ -306,7 +308,14 @@ Processing and signing:
 - `overlay` mode: appends the payload to the end of the executable.
 - Patches icon and version metadata.
 - Authenticode signing is optional.
-- **Sign after injecting.**
+- **Sign after injecting.** The runtime skips the signature to find the payload.
+
+Precise rules **[Decided]** (record 0023):
+
+- `dryn export windows [project]` gives an `.exe` for 64-bit processors, in `build/windows/` inside the project.
+- `dryn build [project]` leaves the `.dpk` in `build/`.
+- Only a project can be exported. Its `dryn.toml` needs `id` and `version`, of one to four numbers.
+- The window starts at 800 x 600. `dryn.toml` cannot change it yet.
 
 **[Risk]** Patching icons and metadata of the Windows executable in pure Rust.
 

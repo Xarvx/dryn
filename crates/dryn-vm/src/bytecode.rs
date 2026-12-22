@@ -39,10 +39,28 @@ pub enum BinOp {
 /// One step from a value to something inside it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
-    /// A field of a record, by position.
-    Field(u32),
+    /// Data of a `choice`, by position. The first one is its case.
+    Data(u32),
+    /// A field of a type.
+    Field {
+        /// Index into [`Program::classes`]. The value must be of this type.
+        class: u32,
+        /// Position of the field.
+        index: u32,
+    },
     /// An element of a list or an entry of a map; the register holds the index or key.
     Index(Reg),
+}
+
+/// What [`Instr::Pack`] builds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shape {
+    /// A list.
+    List,
+    /// A case of a `choice` with its data.
+    Choice,
+    /// A value of a `type`, as an index into [`Program::classes`].
+    Type(u32),
 }
 
 /// Where a failed call continues in the caller.
@@ -185,8 +203,8 @@ pub enum Instr {
         start: Reg,
         /// How many.
         count: u32,
-        /// `true` for a record.
-        record: bool,
+        /// What it is.
+        shape: Shape,
     },
     /// Joins the text form of consecutive registers.
     Concat {
@@ -500,7 +518,7 @@ pub struct Function {
     pub lines: Vec<u32>,
 }
 
-/// A `ref type`.
+/// A `type`, a `ref type` or a component.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Class {
     /// Name, for reports.
@@ -509,6 +527,8 @@ pub struct Class {
     pub file: u32,
     /// Only its own file may create objects of a type with private fields.
     pub private_fields: bool,
+    /// Which fields are `pub`, in order. Only the methods of the type may use the others.
+    pub fields: Vec<bool>,
     /// Function that runs when an object is released; it receives `self` in register 0.
     pub drop: Option<u32>,
 }
@@ -569,7 +589,7 @@ pub struct Program {
     pub constants: Vec<Constant>,
     /// Source files, the entry one first.
     pub files: Vec<String>,
-    /// Every `ref type`.
+    /// Every `type`, `ref type` and component.
     pub classes: Vec<Class>,
     /// Case names of each enum.
     pub enums: Vec<Vec<String>>,

@@ -1,4 +1,4 @@
-<!-- source: docs/tooling-spec.md | hash: c91ce32a86bddd8a -->
+<!-- source: docs/tooling-spec.md | hash: c0e275800d2b56ad -->
 
 # Herramientas del desarrollador de Dryn (borrador 0.2)
 
@@ -115,7 +115,7 @@ Reglas:
 | `dryn doc` | Genera documentación desde los comentarios `##` |
 | `dryn add <paquete>` | Agrega una dependencia |
 | `dryn remove <paquete>` | Quita una dependencia |
-| `dryn inspect <archivo.dpk>` | Muestra el contenido de un payload |
+| `dryn inspect <archivo.dpk>` | Muestra el contenido de un payload, también dentro de un `.exe` exportado |
 | `dryn explain <código>` | Explica un código de error |
 | `dryn doctor` | Revisa el entorno y sugiere arreglos |
 | `dryn keys` | Crea y lista claves de firma |

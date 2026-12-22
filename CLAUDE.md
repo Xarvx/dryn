@@ -557,7 +557,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] `label` and `placeholder` of a text field (record 0020).
 - [x] Tasks and the module `files` before M7 (record 0021).
 - [x] M3 (minimal desktop UI) is closed, with its UI rules and `arboard` (record 0022).
-- [ ] Libraries for packaging (record 0023, proposal).
+- [x] Libraries and first rules for packaging (record 0023).
 - [ ] How an event of a component carries a value.
 - [ ] Name of the project setting that chooses the CPU.
 - [ ] Real IME and mobile keyboard support (high risk).

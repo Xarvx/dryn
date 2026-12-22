@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::{Function, Instr, Program, Reg, Step};
+use crate::{Function, Instr, Program, Reg, Shape, Step};
 
 /// Most registers one function may ask for.
 const MAX_REGISTERS: u32 = 4096;
@@ -109,6 +109,13 @@ fn shape(program: &Program, f: &Function) -> Check {
     ensure(f.registers <= MAX_REGISTERS, "too many registers")?;
     ensure(f.params <= f.registers, "parameters do not fit")?;
     ensure((f.file as usize) < program.files.len(), "unknown file")?;
+    if let Some(class) = f.method_of {
+        let class = program.classes.get(class as usize);
+        ensure(
+            class.is_some_and(|c| c.file == f.file),
+            "a method of a type of another file",
+        )?;
+    }
     ensure(f.lines.len() == f.code.len(), "lines do not match code")?;
     // Execution must not run past the last instruction.
     ensure(
@@ -149,7 +156,18 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
     };
     let jump = |to: usize| ensure(to < f.code.len(), "jump out of range");
     let step = |s: &Step| match s {
-        Step::Field(_) => Ok(()),
+        Step::Data(_) => Ok(()),
+        Step::Field { class, index } => {
+            let info = program
+                .classes
+                .get(*class as usize)
+                .ok_or("unknown class")?;
+            let public = info.fields.get(*index as usize).ok_or("unknown field")?;
+            ensure(
+                *public || f.method_of == Some(*class),
+                "use of a private field",
+            )
+        }
         Step::Index(r) => reg(*r),
     };
     let enum_id = |id: Option<u32>| {
@@ -177,6 +195,17 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
                 && f.method_of.is_some()
                 && handler.method_of == f.method_of,
             "bad event handler",
+        )
+    };
+    let create = |class: u32, count: u32| {
+        let class = program.classes.get(class as usize).ok_or("unknown class")?;
+        ensure(
+            class.fields.len() == count as usize,
+            "wrong number of fields",
+        )?;
+        ensure(
+            !class.private_fields || class.file == f.file,
+            "creating a type with private fields from another file",
         )
     };
     // Every instruction is listed, so a new one cannot be added without deciding its checks.
@@ -250,20 +279,20 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
         } => {
             reg(*dst)?;
             span(*start, *count)?;
-            let class = program
-                .classes
-                .get(*class as usize)
-                .ok_or("unknown class")?;
-            ensure(
-                !class.private_fields || class.file == f.file,
-                "creating a type with private fields from another file",
-            )
+            create(*class, *count)
         }
         Instr::Pack {
-            dst, start, count, ..
+            dst,
+            start,
+            count,
+            shape,
         } => {
             reg(*dst)?;
-            span(*start, *count)
+            span(*start, *count)?;
+            match shape {
+                Shape::Type(class) => create(*class, *count),
+                Shape::List | Shape::Choice => Ok(()),
+            }
         }
         Instr::Concat {
             dst,

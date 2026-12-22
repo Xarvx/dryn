@@ -153,7 +153,7 @@ impl Drop for Object {
 fn release(mut pending: Vec<Value>) {
     while let Some(value) = pending.pop() {
         match value {
-            Value::List(rc) | Value::Record(rc) => {
+            Value::List(rc) | Value::Record(_, rc) => {
                 if let Some(mut inner) = Rc::into_inner(rc) {
                     pending.append(&mut inner.0);
                 }
@@ -191,8 +191,9 @@ pub enum Value {
     Text(Rc<str>),
     /// `List[T]`
     List(Rc<Items>),
-    /// A `type` value.
-    Record(Rc<Items>),
+    /// A value of a `type`, with its index into [`crate::Program::classes`], or of a `choice`,
+    /// which has none.
+    Record(Option<u32>, Rc<Items>),
     /// `Map[K, V]`
     Map(Rc<Dict>),
     /// An `enum` case, by position.
@@ -226,7 +227,7 @@ impl PartialEq for Value {
                 // Objects have identity.
                 (Self::Object(a), Self::Object(b)) if Rc::ptr_eq(a, b) => {}
                 (Self::Weak(a), Self::Weak(b)) if a.ptr_eq(b) => {}
-                (Self::List(a), Self::List(b)) | (Self::Record(a), Self::Record(b))
+                (Self::List(a), Self::List(b)) | (Self::Record(_, a), Self::Record(_, b))
                     if a.0.len() == b.0.len() =>
                 {
                     pending.extend(a.0.iter().zip(&b.0));

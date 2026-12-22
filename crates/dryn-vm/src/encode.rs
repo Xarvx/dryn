@@ -5,7 +5,7 @@
 use crate::Program;
 
 /// Changes when old bytes can no longer be read: with any change to the types of the bytecode.
-pub const BYTECODE_VERSION: u16 = 1;
+pub const BYTECODE_VERSION: u16 = 2;
 
 /// Why bytes are not a program.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

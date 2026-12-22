@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use dryn_vm::{
     BinOp as Op, Class, Component, Constant, Function as Code, Instr, Native, OnError, Program,
-    Reg, Step,
+    Reg, Shape, Step,
 };
 
 use crate::ast::{
@@ -104,8 +104,8 @@ struct RecordInfo<'a> {
     fields: Vec<FieldInfo<'a>>,
     /// Events of a component, and whether other components may listen to them.
     events: Vec<(&'a str, bool)>,
-    /// Class index of a `ref type`.
-    class: Option<u32>,
+    /// Whether it is an object with identity: a `ref type` or a component.
+    by_ref: bool,
     /// Index of a component.
     component: Option<u32>,
 }
@@ -474,6 +474,9 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<
     }
     compiled.append(&mut t.handlers);
     t.check_views()?;
+    for (class, record) in t.classes.iter_mut().zip(&t.records) {
+        class.fields = record.fields.iter().map(|f| f.public).collect();
+    }
     let app = units
         .first()
         .map(|unit| entry_component(t, unit.module, entry))
@@ -492,6 +495,14 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<
         components: std::mem::take(&mut t.components),
         app,
     })
+}
+
+/// The step to a field of a type.
+fn field_of(record: usize, index: usize) -> Step {
+    Step::Field {
+        class: count(record),
+        index: count(index),
+    }
 }
 
 /// The app: the component `wanted`, or else the only `pub component` of the entry file.
@@ -568,15 +579,11 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                 vis, name, by_ref, ..
             } => {
                 let qualified = qualify(name, t.current);
-                let class = by_ref.then(|| count(t.classes.len()));
-                if *by_ref {
-                    t.classes.push(Class {
-                        name: qualified.clone(),
-                        file: count(t.current),
-                        private_fields: false,
-                        drop: None,
-                    });
-                }
+                t.classes.push(Class {
+                    name: qualified.clone(),
+                    file: count(t.current),
+                    ..Class::default()
+                });
                 declare_item(t, stmt.pos, name, Item::Record(t.records.len()), *vis)?;
                 t.records.push(RecordInfo {
                     name: qualified,
@@ -584,18 +591,17 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
                     events: Vec::new(),
-                    class,
+                    by_ref: *by_ref,
                     component: None,
                 });
             }
             StmtKind::Component { vis, name, .. } => {
                 let qualified = qualify(name, t.current);
-                let class = count(t.classes.len());
                 t.classes.push(Class {
                     name: qualified.clone(),
                     file: count(t.current),
                     private_fields: true,
-                    drop: None,
+                    ..Class::default()
                 });
                 declare_item(t, stmt.pos, name, Item::Component(t.records.len()), *vis)?;
                 t.records.push(RecordInfo {
@@ -604,7 +610,7 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
                     events: Vec::new(),
-                    class: Some(class),
+                    by_ref: true,
                     component: Some(count(t.components.len())),
                 });
                 // The rest is filled in once its functions have a number.
@@ -791,9 +797,7 @@ fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
             });
         }
         if let Some(Item::Record(id)) = t.own(name) {
-            if let Some(class) = t.records[id].class {
-                t.classes[class as usize].private_fields = fields.iter().any(|f| !f.public);
-            }
+            t.classes[id].private_fields = fields.iter().any(|f| !f.public);
             t.records[id].fields = fields;
         } else if let Some(Item::Component(id)) = t.own(name) {
             // Props go first: they are the parameters of the function that creates it.
@@ -870,16 +874,16 @@ fn declare_functions<'a>(
                             t.method(id, f, stmt.pos, sources)?;
                         }
                         MemberKind::Drop(body) => {
-                            let Some(class) = t.records[id].class else {
+                            if !t.records[id].by_ref {
                                 return error(
                                     stmt.pos,
                                     "E0108",
                                     "only a `ref type` has `drop`",
                                     None,
                                 );
-                            };
+                            }
                             let index = count(sources.len() + 1);
-                            let slot = &mut t.classes[class as usize].drop;
+                            let slot = &mut t.classes[id].drop;
                             if slot.replace(index).is_some() {
                                 return error(stmt.pos, "E0201", "`drop` repeats", None);
                             }
@@ -1339,7 +1343,7 @@ impl<'a> Tables<'a> {
             other => other,
         };
         match ty {
-            Ty::Record(id) if self.records[id].class.is_some() => Ok(Ty::Optional(Box::new(ty))),
+            Ty::Record(id) if self.records[id].by_ref => Ok(Ty::Optional(Box::new(ty))),
             _ => error(pos, "E0231", "`weak` needs a `ref type`", None),
         }
     }
@@ -1402,7 +1406,7 @@ impl<'a> Tables<'a> {
             return unsupported(pos, "a method without `self`");
         };
         let mutates = receiver == Receiver::Mutate;
-        if mutates && record.class.is_none() && f.fails.is_some() {
+        if mutates && !record.by_ref && f.fails.is_some() {
             return unsupported(pos, "`mut self` that `fails` on a value `type`");
         }
         if record.fields.iter().any(|x| x.name == f.name) {
@@ -1497,7 +1501,11 @@ impl<'a> Tables<'a> {
             return self.create_component(b, source, record);
         }
         if let Role::Native(native) = source.role {
-            return Self::native(b, source, native);
+            let class = match self.signatures[id].fails {
+                Some(Ty::Record(id)) => count(id),
+                _ => 0,
+            };
+            return Self::native(b, source, native, class);
         }
         b.component = source.role != Role::Plain;
         b.is_async = self.signatures[id].is_async;
@@ -1552,8 +1560,9 @@ impl<'a> Tables<'a> {
         Ok(b.finish(&source.name, source.module, header))
     }
 
-    /// A function that waits for the host. Its error is a `FileError` with a message.
-    fn native(mut b: Body, source: &Source<'a>, call: Native) -> Res<Code> {
+    /// A function that waits for the host. Its error, of type `class`, only
+    /// has a message.
+    fn native(mut b: Body, source: &Source<'a>, call: Native, class: u32) -> Res<Code> {
         let params = call.params();
         let args = Self::register(&mut b, source.pos, params)?;
         let dst = Self::register(&mut b, source.pos, 1)?;
@@ -1572,7 +1581,7 @@ impl<'a> Tables<'a> {
                 dst,
                 start: dst,
                 count: 1,
-                record: true,
+                shape: Shape::Type(class),
             });
             b.emit(Instr::Fail { src: dst });
         }
@@ -2015,7 +2024,7 @@ impl<'a> Tables<'a> {
             b.emit(Instr::Get {
                 dst: tag,
                 obj: subject,
-                step: Step::Field(0),
+                step: Step::Data(0),
             });
             tag
         } else {
@@ -2145,7 +2154,7 @@ impl<'a> Tables<'a> {
                         b.emit(Instr::Get {
                             dst,
                             obj: subject,
-                            step: Step::Field(at),
+                            step: Step::Data(at),
                         });
                         bound_names.push((binding, dst, ty));
                     }
@@ -2233,7 +2242,7 @@ impl<'a> Tables<'a> {
     }
 
     /// Finds a field that the code at hand may use: `inside` is the type of `self`.
-    fn field(&self, pos: Pos, ty: &Ty, name: &str, inside: Option<usize>) -> Res<(u32, Ty, bool)> {
+    fn field(&self, pos: Pos, ty: &Ty, name: &str, inside: Option<usize>) -> Res<(Step, Ty, bool)> {
         let Ty::Record(id) = ty else {
             return error(
                 pos,
@@ -2260,7 +2269,7 @@ impl<'a> Tables<'a> {
                 Some("declare it with `pub` to use it outside the type"),
             );
         }
-        Ok((count(i), field.ty.clone(), field.weak))
+        Ok((field_of(*id, i), field.ty.clone(), field.weak))
     }
 
     /// Whether `name` is a field of the type whose method is being compiled.
@@ -2280,7 +2289,7 @@ impl<'a> Tables<'a> {
     }
 
     fn is_ref(&self, ty: &Ty) -> bool {
-        matches!(ty, Ty::Record(id) if self.records[*id].class.is_some())
+        matches!(ty, Ty::Record(id) if self.records[*id].by_ref)
     }
 
     /// Resolves where an expression lives, and whether it can be modified there.
@@ -2308,7 +2317,7 @@ impl<'a> Tables<'a> {
                 let (i, ty, weak) = self.field(e.pos, &ty, name, b.self_type)?;
                 Place {
                     root: 0,
-                    path: vec![Step::Field(i)],
+                    path: vec![i],
                     ty,
                     entry: false,
                     mutable: b.self_mutable && !self.is_prop(b, name),
@@ -2327,7 +2336,7 @@ impl<'a> Tables<'a> {
                 if self.is_ref(&place.ty) && base.kind != ExprKind::SelfValue {
                     place.mutable = true;
                 }
-                place.path.push(Step::Field(i));
+                place.path.push(i);
                 Place { ty, weak, ..place }
             }
             ExprKind::Index(base, index) => {
@@ -2583,7 +2592,7 @@ impl<'a> Tables<'a> {
                     dst,
                     start,
                     count: count(items.len()),
-                    record: false,
+                    shape: Shape::List,
                 });
                 (dst, Ty::List(Box::new(inner)))
             }
@@ -2634,11 +2643,7 @@ impl<'a> Tables<'a> {
                 let (obj, ty) = self.expr(b, base, None)?;
                 let (i, ty, _) = self.field(pos, &ty, name, b.self_type)?;
                 let dst = Self::register(b, pos, 1)?;
-                b.emit(Instr::Get {
-                    dst,
-                    obj,
-                    step: Step::Field(i),
-                });
+                b.emit(Instr::Get { dst, obj, step: i });
                 (dst, ty)
             }
             ExprKind::Await(_) | ExprKind::Call(..) => {
@@ -2902,7 +2907,7 @@ impl<'a> Tables<'a> {
             .map(|f| (f.name, f.ty.clone(), f.default, f.public || inside))
             .collect();
         let weak: Vec<bool> = record.fields.iter().map(|f| f.weak).collect();
-        let class = record.class;
+        let (class, by_ref) = (count(id), record.by_ref);
         let start = self.arguments(b, pos, &name, home, &given(args), &wanted)?;
         for (slot, _) in (start..).zip(&weak).filter(|(_, weak)| **weak) {
             b.emit(Instr::Downgrade {
@@ -2912,19 +2917,20 @@ impl<'a> Tables<'a> {
         }
         let dst = Self::register(b, pos, 1)?;
         let fields = count(wanted.len());
-        b.emit(match class {
-            Some(class) => Instr::New {
+        b.emit(if by_ref {
+            Instr::New {
                 dst,
                 start,
                 count: fields,
                 class,
-            },
-            None => Instr::Pack {
+            }
+        } else {
+            Instr::Pack {
                 dst,
                 start,
                 count: fields,
-                record: true,
-            },
+                shape: Shape::Type(class),
+            }
         });
         Ok((dst, Ty::Record(id), None))
     }
@@ -3003,7 +3009,7 @@ impl<'a> Tables<'a> {
             dst,
             start,
             count: total,
-            record: true,
+            shape: Shape::Choice,
         });
         Ok(dst)
     }
@@ -3113,7 +3119,7 @@ impl<'a> Tables<'a> {
         b.emit(Instr::Get {
             dst,
             obj: reg,
-            step: Step::Field(count(i)),
+            step: field_of(*id, i),
         });
         Ok(Some(dst))
     }
@@ -3354,7 +3360,7 @@ impl<'a> Tables<'a> {
                 Some("declare it with `pub` to use it outside the type"),
             );
         }
-        let by_value = self.records[id].class.is_none();
+        let by_value = !self.records[id].by_ref;
         if method.mutates {
             if by_value {
                 Self::require_mutable(b, base.pos, place)?;

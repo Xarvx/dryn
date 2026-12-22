@@ -81,7 +81,12 @@ pub fn windows(
         .map_err(|e| wrong(&e))?;
     // The template is a windowed program (2). A console program is 3.
     image.set_subsystem(if meta.console { 3 } else { 2 });
-    Ok([image.data(), payload].concat())
+    // A signature starts at a multiple of 8 and has to follow the payload with nothing between.
+    let mut app = image.data().to_vec();
+    let end = (app.len() + payload.len()).next_multiple_of(8);
+    app.resize(end - payload.len(), 0);
+    app.extend(payload);
+    Ok(app)
 }
 
 #[cfg(test)]
