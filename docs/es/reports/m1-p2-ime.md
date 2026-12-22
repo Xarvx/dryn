@@ -1,8 +1,8 @@
-<!-- source: docs/reports/m1-p2-ime.md | hash: 3266e3ed1e07004c -->
+<!-- source: docs/reports/m1-p2-ime.md | hash: 399083aedc6d4ede -->
 
-# Informe M1: P2, campo de texto con IME (borrador: a la espera de la prueba manual)
+# Informe M1: P2, campo de texto con IME (superado en parte)
 
-Estado: **construido, aún sin probar por una persona.** Código: `prototypes/p2-ime/` (desechable).
+Estado: **probado a mano: la composición pasa; la conversión a kanji sin comprobar; el movimiento del cursor bidireccional falla.** Código: `prototypes/p2-ime/` (desechable).
 Crates: `cosmic-text` 0.19.0 (shaping, diseño bidireccional, emoji en color), `winit` 0.30.13 (ventana, eventos de IME),
 `softbuffer` 0.4.8, `unicode-segmentation`. Todas las licencias están en la lista permitida (confirmar con `cargo deny` antes de cerrar).
 
@@ -44,7 +44,22 @@ Después no me mandes nada más que "listo": el archivo `ime-events.log` lo leo 
 
 ## Resultados
 
-_A la espera de la prueba manual._
+Prueba manual de Xarvox el 2026-12-22, Windows 10, IME japonés de Microsoft, más el registro de eventos.
+
+| Prueba | Resultado |
+|---|---|
+| Eventos de composición (japonés) | Correctos: `Enabled`, `Preedit` con cursor, `Commit`, `Disabled`, en orden. Kana compuesto y confirmado (にほんご, かな). Nada perdido ni duplicado en el registro |
+| Posición de la ventana de candidatos | Debajo del texto (visto por Xarvox) |
+| Conversión de kana a kanji (`Espacio`) | **No ejercitada**: el registro no tiene ningún texto en composición ni confirmado ya convertido |
+| Emoji (panel de Windows) | Llega por el IME como `Preedit` y `Commit`, incluidas secuencias con unión de ancho cero |
+| Forma del árabe | Letras unidas (visto por Xarvox) |
+| Cursor con texto de derecha a izquierda | **Falla como se esperaba**: las flechas se mueven en sentido contrario en árabe, y a veces el cursor salta en el límite entre japonés y árabe |
+| Duplicados o parpadeo | No se vieron |
+
+## Hallazgos para el motor
+
+- `dryn-text` necesita **movimiento visual del cursor** para texto bidireccional. El orden lógico (por grafemas) usado aquí no es aceptable.
+- En modo japonés, `Espacio` sin composición confirma un espacio ideográfico (U+3000). Los widgets no deben tratar los eventos de la tecla `Espacio` como la única fuente de espacios.
 
 ## Límites conocidos de este prototipo (no son hallazgos)
 
