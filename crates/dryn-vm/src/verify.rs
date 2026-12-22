@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use crate::{Function, Instr, Program, Reg, Step, Value};
+use crate::{Function, Instr, Program, Reg, Step};
 
 /// Most registers one function may ask for.
 const MAX_REGISTERS: u32 = 4096;
@@ -67,20 +67,19 @@ pub fn verify(program: &Program) -> Result<(), VerifyError> {
 fn tables(program: &Program) -> Check {
     let main = program.functions.first().ok_or("no functions")?;
     ensure(main.params == 0 && !main.fails, "bad entry function")?;
-    ensure(
-        program.constants.iter().all(|c| {
-            matches!(
-                c,
-                Value::Unit
-                    | Value::Int(_)
-                    | Value::Float(_)
-                    | Value::Bool(_)
-                    | Value::Text(_)
-                    | Value::Case(_)
-            )
-        }),
-        "a constant cannot be a list or an object",
-    )?;
+    if let Some(component) = &program.component {
+        let fits = |index: u32, params| {
+            index != 0
+                && program
+                    .functions
+                    .get(index as usize)
+                    .is_some_and(|f| f.params == params && !f.fails && !f.drops)
+        };
+        ensure(
+            fits(component.create, 0) && fits(component.view, 1),
+            "bad component",
+        )?;
+    }
     for class in &program.classes {
         if let Some(drop) = class.drop {
             let f = program
@@ -275,6 +274,26 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
             reg(*root)?;
             reg(*src)?;
             path.iter().try_for_each(step)
+        }
+        Instr::Open { .. } | Instr::Close => Ok(()),
+        Instr::Property { src, .. } => reg(*src),
+        Instr::Handler {
+            func, args, argc, ..
+        } => {
+            span(*args, *argc)?;
+            let handler = program
+                .functions
+                .get(*func as usize)
+                .filter(|_| *func != 0)
+                .ok_or("unknown function")?;
+            ensure(handler.params == *argc, "wrong number of arguments")?;
+            ensure(
+                !handler.fails
+                    && !handler.drops
+                    && f.method_of.is_some()
+                    && handler.method_of == f.method_of,
+                "bad event handler",
+            )
         }
         Instr::Print { src, enum_id: id } => {
             reg(*src)?;

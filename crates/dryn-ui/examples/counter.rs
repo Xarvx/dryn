@@ -79,7 +79,8 @@ fn main() -> Result<(), PlatformError> {
         height: 320,
         force_cpu: std::env::args().any(|a| a == "--cpu"),
     };
-    let summary = run(options, Counter(Ui::new(0, view, update)), |backend| {
+    let mut counter = Counter(Ui::new(0, view, update));
+    let summary = run(options, &mut counter, |backend| {
         say(&format!("{backend:?}"));
     })?;
     say(&format!("{} frames shown", summary.frames));

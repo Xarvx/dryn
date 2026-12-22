@@ -463,6 +463,8 @@ version = "0.0.0"
 dependencies = [
  "dryn-dscript",
  "dryn-fmt",
+ "dryn-platform",
+ "dryn-runtime",
  "dryn-vm",
 ]
 
@@ -559,6 +561,15 @@ dependencies = [
 [[package]]
 name = "dryn-runtime"
 version = "0.0.0"
+dependencies = [
+ "dryn-core",
+ "dryn-dscript",
+ "dryn-platform",
+ "dryn-render",
+ "dryn-ui",
+ "dryn-vm",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "dryn-services"

@@ -8,5 +8,16 @@ rust-version.workspace = true
 authors.workspace = true
 publish = false
 
+[dependencies]
+dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
+dryn-render = { path = "../dryn-render", version = "0.0.0" }
+dryn-ui = { path = "../dryn-ui", version = "0.0.0" }
+dryn-vm = { path = "../dryn-vm", version = "0.0.0" }
+thiserror = "2"
+
+[dev-dependencies]
+dryn-dscript = { path = "../dryn-dscript", version = "0.0.0" }
+
 [lints]
 workspace = true

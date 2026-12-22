@@ -265,6 +265,32 @@ pub enum Instr {
         /// Value.
         src: Reg,
     },
+    /// Starts a widget. What follows describes it until the matching [`Instr::Close`]. Like
+    /// the other three widget instructions, it only works while a view is being built.
+    Open {
+        /// Which widget.
+        widget: Widget,
+    },
+    /// Sets a property of the widget being described.
+    Property {
+        /// Which property.
+        property: Property,
+        /// Value.
+        src: Reg,
+    },
+    /// Says what the widget being described does on an event.
+    Handler {
+        /// Event.
+        event: Trigger,
+        /// Function that runs.
+        func: u32,
+        /// First register of its arguments, kept until it runs: the component first.
+        args: Reg,
+        /// Number of arguments.
+        argc: u32,
+    },
+    /// Ends the widget being described.
+    Close,
     /// Writes one line to the output.
     Print {
         /// Value.
@@ -272,6 +298,49 @@ pub enum Instr {
         /// Enum names used to print it, if it is an enum.
         enum_id: Option<u32>,
     },
+}
+
+/// The engine widgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Widget {
+    /// A piece of text.
+    Text,
+    /// Something to press.
+    Button,
+    /// Children side by side.
+    Row,
+    /// Children top to bottom.
+    Column,
+}
+
+/// Properties of widgets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Property {
+    /// The text a widget shows.
+    Value,
+    /// Its language, as a BCP 47 tag.
+    Lang,
+    /// Space between children.
+    Gap,
+    /// Space around the content.
+    Padding,
+    /// Width in logical pixels.
+    Width,
+    /// Height in logical pixels.
+    Height,
+    /// Share of the free space.
+    Grow,
+    /// Placement of the children across the axis, by name.
+    Align,
+    /// Placement of the children along the axis, by name.
+    Justify,
+}
+
+/// Events a widget can answer to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trigger {
+    /// `on click`
+    Click,
 }
 
 /// A compiled function.
@@ -312,17 +381,58 @@ pub struct Class {
     pub drop: Option<u32>,
 }
 
+/// The functions of the component that is the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Component {
+    /// Takes nothing and returns the component with its first state.
+    pub create: u32,
+    /// Takes the component and describes its widgets.
+    pub view: u32,
+}
+
+/// A value known before the program runs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Constant {
+    /// `none`
+    Unit,
+    /// `Int`
+    Int(i64),
+    /// `Float`
+    Float(f64),
+    /// `Bool`
+    Bool(bool),
+    /// `Text`
+    Text(String),
+    /// An `enum` case.
+    Case(u32),
+}
+
+impl From<&Constant> for Value {
+    fn from(constant: &Constant) -> Self {
+        match constant {
+            Constant::Unit => Self::Unit,
+            Constant::Int(i) => Self::Int(*i),
+            Constant::Float(f) => Self::Float(*f),
+            Constant::Bool(b) => Self::Bool(*b),
+            Constant::Text(t) => Self::Text(t.as_str().into()),
+            Constant::Case(c) => Self::Case(*c),
+        }
+    }
+}
+
 /// A compiled program.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Program {
     /// Functions; index 0 holds the top-level statements.
     pub functions: Vec<Function>,
     /// Constants.
-    pub constants: Vec<Value>,
+    pub constants: Vec<Constant>,
     /// Source files, the entry one first.
     pub files: Vec<String>,
     /// Every `ref type`.
     pub classes: Vec<Class>,
     /// Case names of each enum.
     pub enums: Vec<Vec<String>>,
+    /// The app, if the entry file declares one.
+    pub component: Option<Component>,
 }

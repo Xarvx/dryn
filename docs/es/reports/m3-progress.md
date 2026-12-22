@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 2b1a0f8756d0c9a7 -->
+<!-- source: docs/reports/m3-progress.md | hash: 2efede19076402db -->
 
 # Avance de M3
 
@@ -10,13 +10,25 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - `dryn-text`: da forma, parte líneas y mide texto con la Noto Sans incluida (OFL, con la licencia junto a la fuente). Los dos modos dibujan las letras; la GPU las guarda en una textura.
 - `dryn-layout`: filas y columnas sobre `taffy`, con `start` y `end`, invertidas para derecha a izquierda.
 - `dryn-ui`: `text`, `button`, `row` y `column`; estado y mensajes; clics, resaltado, foco de teclado (Tab, Mayús+Tab, Enter, Espacio) y un árbol semántico con `lang`.
+- DScript: `component`, `state`, funciones del componente, `view`, `if` y `for` en la vista, y `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Propiedades: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando el archivo de entrada tiene un `pub component`.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
 ```powershell
-cargo run --release -p dryn-ui --example counter
+cargo run --release -p dryn-cli -- run examples/counter.ds
 ```
 
-Añade `-- --cpu` para dibujar con la CPU.
+La misma demo escrita en Rust es `cargo run --release -p dryn-ui --example counter`; añade `-- --cpu` para dibujar con la CPU.
+
+## Reglas provisionales
+
+`docs/dscript-spec.md` no las dice; esperan aprobación:
+
+- La app es el único `pub component` del archivo de entrada. Dos son un error (`E0405`).
+- Una vista tiene un solo widget arriba del todo (`E0404`).
+- Una vista no puede cambiar el estado, ni siquiera a través de una función (`E0406`).
+- Un componente no escribe `self`: usa sus estados y funciones por su nombre.
+- Un error en ejecución cierra la app y muestra el error.
 
 ## Medidas
 
@@ -36,10 +48,12 @@ Con texto (un título, un número y dos etiquetas), una ejecución de cada uno: 
 
 El Contador, escrito en Rust, funciona en una ventana real: los clics y las teclas enviados a la ventana dieron la cuenta esperada. Memoria y tamaño casi igual (GPU 141 MB, CPU 18 MB, programa de 10,3 MB). Una ejecución de cada uno.
 
+El Contador en DScript, probado también con clics y teclas en una ventana real de 800 x 600, usa de 135 a 144 MB con la GPU (dos ejecuciones, justo después de los clics). `dryn.exe`, que incluye el compilador, ocupa 11,2 MB.
+
 ## Problema: memoria
 
-`docs/render-spec.md` pide menos de **40 MB** para una app vacía de escritorio. Con la GPU es unas tres veces más. Con la CPU sobra margen. **[Abierto]** El dueño del proyecto dejó la elección para cuando exista la app Contador.
+`docs/render-spec.md` pide menos de **40 MB** para una app vacía de escritorio. Con la GPU es unas tres veces más. Con la CPU sobra margen. **[Abierto]** El dueño del proyecto dejó la elección para cuando existiera la app Contador; ya existe, así que toca elegir.
 
 ## Sin hacer
 
-La sintaxis `component`, `state`, `view` y `on` de DScript; `TextField`, `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, los emoji en color no se dibujan y todavía no hay edición de texto ni IME. `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.
+`prop`, `let`, `watch` y `view on` en componentes, y componentes dentro de otros; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `TextField`, `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, los emoji en color no se dibujan y todavía no hay edición de texto ni IME. `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.

@@ -153,6 +153,21 @@ pub enum MemberKind {
     Method(Function),
     /// `drop:` destructor of a `ref type`.
     Drop(Block),
+    /// `state name = value` of a component.
+    State(Field),
+    /// `view:` of a component.
+    View(Block),
+}
+
+/// A property of a widget: `name = value`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Property {
+    /// Name.
+    pub name: String,
+    /// Value.
+    pub value: Expr,
+    /// Where it is.
+    pub pos: Pos,
 }
 
 /// One `match` arm.
@@ -301,6 +316,35 @@ pub enum StmtKind {
         name: String,
         /// Members.
         members: Vec<Member>,
+    },
+    /// `component`.
+    Component {
+        /// Visibility.
+        vis: Visibility,
+        /// Name.
+        name: String,
+        /// States, functions and the view.
+        members: Vec<Member>,
+    },
+    /// A widget in a view: `Button "Add" padding = 8:`.
+    Widget {
+        /// Which widget.
+        name: String,
+        /// The value right after the name.
+        value: Option<Expr>,
+        /// Properties in order.
+        properties: Vec<Property>,
+        /// Widgets and handlers inside; `None` without `:`.
+        body: Option<Block>,
+    },
+    /// `on event:` or `on event name:` inside a widget.
+    On {
+        /// Event.
+        event: String,
+        /// Name that receives the new value.
+        binding: Option<String>,
+        /// What it does.
+        body: Block,
     },
     /// `enum` or `choice`.
     Enum {

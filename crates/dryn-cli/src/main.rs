@@ -140,14 +140,62 @@ fn warn_leaks(built: &Built, report: &dryn_vm::Report) {
     }
 }
 
-fn run(path: &str) -> ExitCode {
-    let built = match build(path) {
-        Ok(built) => built,
+/// What is left to do once a command has run.
+enum Outcome {
+    Done(ExitCode),
+    /// A program with a component: its window belongs to the main thread.
+    Open(Box<Built>),
+}
+
+fn run(path: &str) -> Outcome {
+    match build(path) {
+        Ok(built) if built.program.component.is_some() => Outcome::Open(Box::new(built)),
+        Ok(built) => Outcome::Done(run_console(path, &built)),
         Err(e) => {
             eprintln!("{e}");
-            return ExitCode::FAILURE;
+            Outcome::Done(ExitCode::FAILURE)
         }
+    }
+}
+
+/// The window title: the file name, or the folder of a project.
+fn title(path: &str) -> String {
+    let path = Path::new(path);
+    let name = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().into_owned());
+    let project = path
+        .ends_with(project::ENTRY)
+        .then(|| std::path::absolute(path).ok())
+        .flatten()
+        .and_then(|p| p.ancestors().nth(2).and_then(name));
+    project.or_else(|| name(path)).unwrap_or_default()
+}
+
+/// Shows the app and waits until its window closes.
+fn open(built: &Built) -> ExitCode {
+    let options = dryn_platform::Options {
+        title: title(built.file(0)),
+        width: 800,
+        height: 600,
+        force_cpu: false,
     };
+    let out = Box::new(std::io::stdout());
+    match dryn_runtime::run(built.program.clone(), options, out) {
+        Ok(report) => {
+            warn_leaks(built, &report);
+            ExitCode::SUCCESS
+        }
+        Err(dryn_runtime::AppError::Program(e)) => {
+            eprintln!("{}: {e}", built.file(e.file));
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("dryn: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_console(path: &str, built: &Built) -> ExitCode {
     let mut out = std::io::stdout().lock();
     let result = dryn_vm::run(&built.program, &mut out);
     if let Err(e) = out.flush() {
@@ -156,7 +204,7 @@ fn run(path: &str) -> ExitCode {
     }
     match result {
         Ok(report) => {
-            warn_leaks(&built, &report);
+            warn_leaks(built, &report);
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -167,7 +215,7 @@ fn run(path: &str) -> ExitCode {
 }
 
 /// Turns project folders (and no argument at all) into their entry file.
-fn with_entries(paths: &[String], action: impl FnOnce(&[String]) -> ExitCode) -> ExitCode {
+fn with_entries(paths: &[String], action: impl FnOnce(&[String]) -> Outcome) -> Outcome {
     let paths = if paths.is_empty() {
         vec![".".to_owned()]
     } else {
@@ -181,28 +229,30 @@ fn with_entries(paths: &[String], action: impl FnOnce(&[String]) -> ExitCode) ->
         Ok(files) => action(&files),
         Err(e) => {
             eprintln!("dryn: {e}");
-            ExitCode::FAILURE
+            Outcome::Done(ExitCode::FAILURE)
         }
     }
 }
 
-fn command(args: &[String]) -> ExitCode {
-    match args.split_first() {
+fn command(args: &[String]) -> Outcome {
+    Outcome::Done(match args.split_first() {
         Some((cmd, _)) if cmd == "--version" || cmd == "-V" => {
             println!("dryn {VERSION}");
             ExitCode::SUCCESS
         }
         Some((cmd, [name])) if cmd == "new" => project::new(name),
-        Some((cmd, paths)) if cmd == "check" => with_entries(paths, check),
+        Some((cmd, paths)) if cmd == "check" => {
+            return with_entries(paths, |files| Outcome::Done(check(files)));
+        }
         Some((cmd, paths)) if cmd == "run" && paths.len() <= 1 => {
-            with_entries(paths, |files| run(&files[0]))
+            return with_entries(paths, |files| run(&files[0]));
         }
         Some((cmd, rest)) if cmd == "fmt" => project::fmt(rest),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
         }
-    }
+    })
 }
 
 fn main() -> ExitCode {
@@ -210,10 +260,12 @@ fn main() -> ExitCode {
     let worker = std::thread::Builder::new()
         .stack_size(COMPILER_STACK)
         .spawn(move || command(&args));
-    if let Ok(Ok(code)) = worker.map(std::thread::JoinHandle::join) {
-        code
-    } else {
-        eprintln!("dryn: internal error");
-        ExitCode::FAILURE
+    match worker.map(std::thread::JoinHandle::join) {
+        Ok(Ok(Outcome::Done(code))) => code,
+        Ok(Ok(Outcome::Open(built))) => open(&built),
+        _ => {
+            eprintln!("dryn: internal error");
+            ExitCode::FAILURE
+        }
     }
 }

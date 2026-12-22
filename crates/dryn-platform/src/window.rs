@@ -35,6 +35,11 @@ pub trait App {
 
     /// Handles input. Returns whether the window must be drawn again.
     fn event(&mut self, event: Event) -> bool;
+
+    /// Whether the window must close, asked after each event.
+    fn finished(&self) -> bool {
+        false
+    }
 }
 
 /// What is drawing the window.
@@ -159,9 +164,9 @@ fn input(event: &WindowEvent, modifiers: ModifiersState) -> Option<Event> {
     }
 }
 
-struct Runner<A, R> {
+struct Runner<'a, A, R> {
     options: Options,
-    app: A,
+    app: &'a mut A,
     ready: R,
     modifiers: ModifiersState,
     /// Where the pointer was last seen.
@@ -172,7 +177,7 @@ struct Runner<A, R> {
     failure: Option<PlatformError>,
 }
 
-impl<A, R> Runner<A, R>
+impl<A, R> Runner<'_, A, R>
 where
     A: App,
     R: FnMut(&Backend),
@@ -229,7 +234,7 @@ where
     }
 }
 
-impl<A, R> ApplicationHandler for Runner<A, R>
+impl<A, R> ApplicationHandler for Runner<'_, A, R>
 where
     A: App,
     R: FnMut(&Backend),
@@ -275,6 +280,10 @@ where
                     _ => {}
                 }
                 changed |= self.app.event(event);
+                if self.app.finished() {
+                    events.exit();
+                    return;
+                }
                 if changed && let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -285,6 +294,8 @@ where
 
 /// Opens a window and waits until it is closed.
 ///
+/// The app is borrowed, so it can be asked how it ended.
+///
 /// `ready` is told what draws the window, and again if that changes.
 ///
 /// # Errors
@@ -292,7 +303,7 @@ where
 /// Returns [`PlatformError`] if the window cannot be opened or drawn at all.
 pub fn run(
     options: Options,
-    app: impl App,
+    app: &mut impl App,
     ready: impl FnMut(&Backend),
 ) -> Result<Summary, PlatformError> {
     let events = EventLoop::new().map_err(window_error)?;

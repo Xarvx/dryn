@@ -166,6 +166,16 @@ where
         &self.state
     }
 
+    /// The state of the app, to change it from outside its events.
+    pub fn state_mut(&mut self) -> &mut S {
+        &mut self.state
+    }
+
+    /// Ends the app and returns its state.
+    pub fn into_state(self) -> S {
+        self.state
+    }
+
     /// The semantic tree of the last frame.
     pub fn semantics(&self) -> &[Semantic] {
         &self.semantics
@@ -249,11 +259,13 @@ where
 
     fn words(&mut self, words: &str, size: f32, area: Area, color: Color, list: &mut DrawList) {
         let layout = self.text.layout(words, size, Some(area.width));
+        // Text begins where reading starts.
+        let space = match self.direction {
+            Direction::LeftToRight => 0.0,
+            Direction::RightToLeft => (area.width - layout.width.ceil()).max(0.0),
+        };
         #[allow(clippy::cast_possible_truncation)] // Window positions are small.
-        let (left, top) = (
-            (area.x + (area.width - layout.width.ceil()).max(0.0) / 2.0).round() as i32,
-            area.y.round() as i32,
-        );
+        let (left, top) = ((area.x + space).round() as i32, area.y.round() as i32);
         list.items.extend(layout.glyphs.into_iter().map(|g| {
             Item::Glyph(Glyph {
                 x: left + g.x,

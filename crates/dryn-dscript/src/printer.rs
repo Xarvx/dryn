@@ -34,7 +34,10 @@ pub fn to_source(module: &Module) -> String {
     for (i, stmt) in module.body.iter().enumerate() {
         let declaration = matches!(
             stmt.kind,
-            StmtKind::Function(_) | StmtKind::Type { .. } | StmtKind::Enum { .. }
+            StmtKind::Function(_)
+                | StmtKind::Type { .. }
+                | StmtKind::Enum { .. }
+                | StmtKind::Component { .. }
         );
         if i > 0 && (declaration || after_declaration) {
             p.out.push('\n');
@@ -207,6 +210,38 @@ impl Printer {
                 self.line(&format!("{}{keyword} {name}:", visibility(*vis)), comment);
                 self.indented(|p| variants.iter().for_each(|v| p.variant(v)));
             }
+            StmtKind::Component { vis, name, members } => {
+                self.line(&format!("{}component {name}:", visibility(*vis)), comment);
+                self.indented(|p| members.iter().for_each(|m| p.member(m)));
+            }
+            StmtKind::Widget {
+                name,
+                value,
+                properties,
+                body,
+            } => {
+                let mut text = name.clone();
+                if let Some(value) = value {
+                    text = format!("{text} {}", expr(value, level::ANY));
+                }
+                for p in properties {
+                    text = format!("{text} {} = {}", p.name, expr(&p.value, level::ANY));
+                }
+                match body {
+                    Some(body) => self.block(&text, comment, body),
+                    None => self.line(&text, comment),
+                }
+            }
+            StmtKind::On {
+                event,
+                binding,
+                body,
+            } => {
+                let binding = binding
+                    .as_ref()
+                    .map_or_else(String::new, |b| format!(" {b}"));
+                self.block(&format!("on {event}{binding}"), comment, body);
+            }
             StmtKind::Import { path, alias } => {
                 let alias = alias
                     .as_ref()
@@ -258,8 +293,14 @@ impl Printer {
         self.comments(&member.comments);
         let comment = member.comment_after.as_deref();
         match &member.kind {
-            MemberKind::Field(f) => {
-                let mut text = format!("{}{}", visibility(f.vis), f.name);
+            MemberKind::Field(f) | MemberKind::State(f) => {
+                let state = matches!(member.kind, MemberKind::State(_));
+                let mut text = format!(
+                    "{}{}{}",
+                    visibility(f.vis),
+                    if state { "state " } else { "" },
+                    f.name
+                );
                 if let Some(ty) = &f.ty {
                     text.push_str(": ");
                     text.push_str(&type_text(ty));
@@ -271,6 +312,7 @@ impl Printer {
                 self.line(&text, comment);
             }
             MemberKind::Method(f) => self.function(f, comment),
+            MemberKind::View(body) => self.block("view", comment, body),
             MemberKind::Drop(body) => self.block("drop", comment, body),
         }
     }

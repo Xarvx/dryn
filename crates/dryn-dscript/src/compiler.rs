@@ -8,13 +8,17 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dryn_vm::{BinOp as Op, Class, Function as Code, Instr, OnError, Program, Reg, Step, Value};
+use dryn_vm::{
+    BinOp as Op, Class, Component, Constant, Function as Code, Instr, OnError, Program, Reg, Step,
+};
 
 use crate::ast::{
-    Arg, BinOp, Block, Branch, Condition, DeclKind, Expr, ExprKind, Function, MemberKind, Module,
-    Pattern, Pos, Receiver, Stmt, StmtKind, TextPart, Type, Visibility,
+    Arg, BinOp, Block, Branch, Condition, DeclKind, Expr, ExprKind, Function, Member, MemberKind,
+    Module, Pattern, Pos, Receiver, Stmt, StmtKind, TextPart, Type, Visibility,
 };
 use crate::error::Diagnostic;
+
+mod view;
 
 type Res<T> = Result<T, Diagnostic>;
 
@@ -54,6 +58,8 @@ enum Item<'a> {
     Record(usize),
     Enum(usize),
     Function(usize),
+    /// A component, whose state is a record.
+    Component(usize),
     Const(&'a Expr),
 }
 
@@ -109,6 +115,29 @@ struct Source<'a> {
     drops: bool,
     /// The type of `self` and whether it may be modified.
     this: Option<(usize, bool)>,
+    role: Role,
+}
+
+/// What a function is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// Written by the user as a function, a method or `drop`.
+    Plain,
+    /// Builds a component with its first state; it has no body.
+    Create(usize),
+    /// A function of a component.
+    Component,
+    /// The `view:` of a component.
+    View,
+}
+
+/// What a function of a component does to its state, to keep views from changing it.
+struct Effects {
+    module: usize,
+    view: bool,
+    writes: bool,
+    /// Functions of the same component it calls.
+    calls: Vec<(usize, Pos)>,
 }
 
 /// Somewhere a value lives: a register and the steps from it.
@@ -154,11 +183,17 @@ struct Tables<'a> {
     current: usize,
     /// Constants being expanded, to catch one that refers to itself.
     expanding: Vec<&'a Expr>,
-    constants: Vec<Value>,
+    constants: Vec<Constant>,
     /// Set while compiling a `const` or a default, where nothing may be called or created.
     constant_context: bool,
     methods: HashMap<(usize, &'a str), MethodInfo>,
     classes: Vec<Class>,
+    /// By function index.
+    effects: HashMap<usize, Effects>,
+    /// Event handlers, which come after every other function.
+    handlers: Vec<Code>,
+    /// Index of the first handler.
+    first_handler: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -195,6 +230,7 @@ struct Header {
 }
 
 /// State of the function being compiled.
+#[allow(clippy::struct_excessive_bools)] // They are independent facts, not a state machine.
 struct Body {
     code: Vec<Instr>,
     lines: Vec<u32>,
@@ -209,6 +245,10 @@ struct Body {
     tries: Vec<TryBlock>,
     self_type: Option<usize>,
     self_mutable: bool,
+    /// Inside a component, where its functions are called by name.
+    component: bool,
+    writes: bool,
+    calls: Vec<(usize, Pos)>,
 }
 
 impl Body {
@@ -227,6 +267,9 @@ impl Body {
             tries: Vec::new(),
             self_type: None,
             self_mutable: false,
+            component: false,
+            writes: false,
+            calls: Vec::new(),
         }
     }
 
@@ -361,6 +404,7 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
             StmtKind::Function(_)
             | StmtKind::Type { .. }
             | StmtKind::Enum { .. }
+            | StmtKind::Component { .. }
             | StmtKind::Import { .. }
             | StmtKind::FromImport { .. } => {}
             _ => t.statement(&mut main, stmt)?,
@@ -369,10 +413,18 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
     main.emit(Instr::Return { src: None });
     compiled.push(main.finish("main", 0, Header::default()));
 
-    for (index, source) in (1..).zip(functions) {
+    t.first_handler = functions.len() + 1;
+    for (index, source) in (1..).zip(&functions) {
         t.current = source.module;
-        compiled.push(t.function(index, &source)?);
+        compiled.push(t.function(index, source)?);
     }
+    compiled.append(&mut t.handlers);
+    t.check_views()?;
+    let component = units
+        .first()
+        .map(|unit| entry_component(t, unit.module, &functions))
+        .transpose()?
+        .flatten();
     Ok(Program {
         functions: compiled,
         files: units.iter().map(|u| u.name.to_owned()).collect(),
@@ -383,7 +435,48 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
             .iter()
             .map(|e| e.cases.iter().map(|c| (*c).to_owned()).collect())
             .collect(),
+        component,
     })
+}
+
+/// The app: the `pub component` of the entry file.
+fn entry_component(
+    t: &mut Tables<'_>,
+    module: &Module,
+    functions: &[Source<'_>],
+) -> Res<Option<Component>> {
+    t.current = 0;
+    let mut found = None;
+    for stmt in &module.body {
+        let StmtKind::Component { vis, name, .. } = &stmt.kind else {
+            continue;
+        };
+        if *vis == Visibility::Private {
+            continue;
+        }
+        if found.is_some() {
+            return error(
+                stmt.pos,
+                "E0405",
+                "the entry file has more than one `pub component`",
+                Some("keep `pub` only for the one that is the app"),
+            );
+        }
+        let Some(Item::Component(id)) = t.own(name) else {
+            continue;
+        };
+        let at = |role: Role, this: Option<(usize, bool)>| {
+            let found = functions
+                .iter()
+                .position(|f| f.role == role && f.this == this);
+            count(found.map_or(0, |i| i + 1))
+        };
+        found = Some(Component {
+            create: at(Role::Create(id), None),
+            view: at(Role::View, Some((id, false))),
+        });
+    }
+    Ok(found)
 }
 
 fn declare_item<'a>(
@@ -434,6 +527,24 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
                     class,
+                });
+            }
+            StmtKind::Component { vis, name, .. } => {
+                let qualified = qualify(name, t.current);
+                let class = count(t.classes.len());
+                t.classes.push(Class {
+                    name: qualified.clone(),
+                    file: count(t.current),
+                    private_fields: true,
+                    drop: None,
+                });
+                declare_item(t, stmt.pos, name, Item::Component(t.records.len()), *vis)?;
+                t.records.push(RecordInfo {
+                    name: qualified,
+                    module: t.current,
+                    public: *vis != Visibility::Private,
+                    fields: Vec::new(),
+                    class: Some(class),
                 });
             }
             StmtKind::Enum {
@@ -574,12 +685,14 @@ fn declare_variants<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
 
 fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
     for stmt in &module.body {
-        let StmtKind::Type { name, members, .. } = &stmt.kind else {
+        let (StmtKind::Type { name, members, .. } | StmtKind::Component { name, members, .. }) =
+            &stmt.kind
+        else {
             continue;
         };
         let mut fields: Vec<FieldInfo<'a>> = Vec::new();
         for member in members {
-            let MemberKind::Field(field) = &member.kind else {
+            let (MemberKind::Field(field) | MemberKind::State(field)) = &member.kind else {
                 continue;
             };
             let weak = matches!(field.ty, Some(Type::Weak(_)));
@@ -608,6 +721,8 @@ fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
             if let Some(class) = t.records[id].class {
                 t.classes[class as usize].private_fields = fields.iter().any(|f| !f.public);
             }
+            t.records[id].fields = fields;
+        } else if let Some(Item::Component(id)) = t.own(name) {
             t.records[id].fields = fields;
         }
     }
@@ -643,6 +758,7 @@ fn declare_functions<'a>(
                     public: f.vis != Visibility::Private,
                     drops: false,
                     this: None,
+                    role: Role::Plain,
                 });
                 // Function 0 is the top level.
                 if let Some(decl) = t.scopes[t.current].items.get_mut(f.name.as_str()) {
@@ -655,7 +771,7 @@ fn declare_functions<'a>(
                 };
                 for member in members {
                     match &member.kind {
-                        MemberKind::Field(_) => {}
+                        MemberKind::Field(_) | MemberKind::State(_) | MemberKind::View(_) => {}
                         MemberKind::Method(f) => {
                             t.method(id, f, stmt.pos, sources)?;
                         }
@@ -687,15 +803,104 @@ fn declare_functions<'a>(
                                 public: false,
                                 drops: true,
                                 this: Some((id, true)),
+                                role: Role::Plain,
                             });
                         }
                     }
                 }
             }
+            StmtKind::Component { name, members, .. } => {
+                declare_component(t, stmt.pos, name, members, sources)?;
+            }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// The functions of a component: one that creates it, those it declares and its view.
+fn declare_component<'a>(
+    t: &mut Tables<'a>,
+    pos: Pos,
+    name: &'a str,
+    members: &'a [Member],
+    sources: &mut Vec<Source<'a>>,
+) -> Res<()> {
+    let Some(Item::Component(id)) = t.own(name) else {
+        return Ok(());
+    };
+    let mut views = members.iter().filter_map(|m| match &m.kind {
+        MemberKind::View(body) => Some(body),
+        _ => None,
+    });
+    let Some(view) = views.next() else {
+        return error(
+            pos,
+            "E0403",
+            format!("component `{name}` has no `view:`"),
+            None,
+        );
+    };
+    if views.next().is_some() {
+        return error(pos, "E0201", "`view` repeats", None);
+    }
+    one_root(pos, view)?;
+    for member in members {
+        if let MemberKind::Method(f) = &member.kind {
+            t.component_function(id, f, pos, sources)?;
+        }
+    }
+    for (role, this, part) in [
+        (Role::Create(id), None, "create"),
+        (Role::View, Some((id, false)), "view"),
+    ] {
+        t.signatures.push(Signature {
+            module: t.current,
+            params: Vec::new(),
+            ret: Ty::Unit,
+            fails: None,
+        });
+        sources.push(Source {
+            module: t.current,
+            pos,
+            name: format!("{name}.{part}"),
+            body: view,
+            public: false,
+            drops: false,
+            this,
+            role,
+        });
+    }
+    Ok(())
+}
+
+/// Checks that a view is a single widget, whatever branch is taken.
+fn one_root(pos: Pos, view: &Block) -> Res<()> {
+    let wrong = |pos| {
+        error(
+            pos,
+            "E0404",
+            "a view has one widget at the top",
+            Some("put them inside a `Column` or a `Row`"),
+        )
+    };
+    match view.as_slice() {
+        [stmt] => match &stmt.kind {
+            StmtKind::If {
+                branches,
+                otherwise,
+                ..
+            } => branches
+                .iter()
+                .map(|b| &b.body)
+                .chain(otherwise)
+                .try_for_each(|block| one_root(stmt.pos, block)),
+            StmtKind::For { .. } => wrong(stmt.pos),
+            _ => Ok(()),
+        },
+        [_, second, ..] => wrong(second.pos),
+        [] => wrong(pos),
+    }
 }
 
 /// Whether every path through the block ends in `return`.
@@ -1111,6 +1316,7 @@ impl<'a> Tables<'a> {
             public: f.vis != Visibility::Private,
             drops: false,
             this: Some((id, mutates)),
+            role: Role::Plain,
         });
         Ok(())
     }
@@ -1157,7 +1363,7 @@ impl<'a> Tables<'a> {
         Ok(first)
     }
 
-    fn constant(&mut self, b: &mut Body, pos: Pos, value: Value) -> Res<Reg> {
+    fn constant(&mut self, b: &mut Body, pos: Pos, value: Constant) -> Res<Reg> {
         let k = count(self.constants.len());
         self.constants.push(value);
         let dst = Self::register(b, pos, 1)?;
@@ -1171,6 +1377,10 @@ impl<'a> Tables<'a> {
         let mut b = Body::new(ret.clone());
         b.fails.clone_from(&self.signatures[id].fails);
         b.line = pos.line;
+        if let Role::Create(record) = source.role {
+            return self.create_component(b, source, record);
+        }
+        b.component = source.role != Role::Plain;
         if let Some((record, mutable)) = source.this {
             // `self` is always register 0.
             Self::register(&mut b, pos, 1)?;
@@ -1203,6 +1413,15 @@ impl<'a> Tables<'a> {
             );
         }
         b.emit(Instr::Return { src: None });
+        if b.component {
+            let effects = Effects {
+                module: source.module,
+                view: source.role == Role::View,
+                writes: b.writes,
+                calls: std::mem::take(&mut b.calls),
+            };
+            self.effects.insert(index, effects);
+        }
         let header = Header {
             params: count(self.signatures[id].params.len() + usize::from(source.this.is_some())),
             public: source.public,
@@ -1376,7 +1595,24 @@ impl<'a> Tables<'a> {
                 };
                 b.emit(Instr::Return { src });
             }
-            StmtKind::Function(_) | StmtKind::Type { .. } | StmtKind::Enum { .. } => {
+            StmtKind::Widget {
+                name,
+                value,
+                properties,
+                body,
+            } => self.widget(b, pos, name, value.as_ref(), properties, body.as_ref())?,
+            StmtKind::On { .. } => {
+                return error(
+                    pos,
+                    "E0402",
+                    "`on` goes directly inside a widget",
+                    Some("put the `if` or the `for` inside the handler"),
+                );
+            }
+            StmtKind::Function(_)
+            | StmtKind::Type { .. }
+            | StmtKind::Enum { .. }
+            | StmtKind::Component { .. } => {
                 return error(
                     pos,
                     "E0211",
@@ -1487,7 +1723,7 @@ impl<'a> Tables<'a> {
         let index = Self::register(b, pos, 1)?;
         let limit = Self::register(b, pos, 1)?;
         let item = Self::register(b, pos, 1)?;
-        let one = self.constant(b, pos, Value::Int(1))?;
+        let one = self.constant(b, pos, Constant::Int(1))?;
         let test = Self::register(b, pos, 1)?;
         let (list, item_ty, start) = if let ExprKind::Range(from, to) = &iter.kind {
             for (e, dst) in [(from, index), (to, limit)] {
@@ -1521,7 +1757,7 @@ impl<'a> Tables<'a> {
             // A copy, so changing the variable inside the loop does not change the loop.
             let list = Self::register(b, pos, 1)?;
             b.emit(Instr::Move { dst: list, src: r });
-            let zero = self.constant(b, pos, Value::Int(0))?;
+            let zero = self.constant(b, pos, Constant::Int(0))?;
             b.emit(Instr::Move {
                 dst: index,
                 src: zero,
@@ -1686,7 +1922,7 @@ impl<'a> Tables<'a> {
                             if !cases.insert(c) {
                                 return error(e.pos, "E0212", "this case repeats", None);
                             }
-                            self.constant(b, e.pos, Value::Case(count(c)))?
+                            self.constant(b, e.pos, Constant::Case(count(c)))?
                         }
                         _ => {
                             if let ExprKind::Name(n) = &e.kind
@@ -1739,7 +1975,7 @@ impl<'a> Tables<'a> {
                     if !cases.insert(c) {
                         return error(pos, "E0212", "this case repeats", None);
                     }
-                    let wanted = self.constant(b, pos, Value::Case(count(c)))?;
+                    let wanted = self.constant(b, pos, Constant::Case(count(c)))?;
                     b.emit(Instr::Bin {
                         op: Op::Eq,
                         dst: test,
@@ -1916,7 +2152,7 @@ impl<'a> Tables<'a> {
                     weak,
                 }
             }
-            ExprKind::SelfValue if b.self_type.is_some() => Place {
+            ExprKind::SelfValue if b.self_type.is_some() && !b.component => Place {
                 mutable: b.self_mutable,
                 ..fixed(0, Ty::Record(b.self_type.unwrap_or_default()))
             },
@@ -1983,8 +2219,9 @@ impl<'a> Tables<'a> {
         Ok(current)
     }
 
-    fn require_mutable(b: &Body, pos: Pos, place: &Place) -> Res<()> {
+    fn require_mutable(b: &mut Body, pos: Pos, place: &Place) -> Res<()> {
         if place.mutable {
+            b.writes |= b.component && place.root == 0;
             return Ok(());
         }
         let help = if b.self_type.is_some() && !b.self_mutable {
@@ -2077,10 +2314,10 @@ impl<'a> Tables<'a> {
                 let Ok(v) = i64::try_from(*v) else {
                     return error(pos, "E0113", "integer too large for `Int`", None);
                 };
-                (self.constant(b, pos, Value::Int(v))?, Ty::Int)
+                (self.constant(b, pos, Constant::Int(v))?, Ty::Int)
             }
-            ExprKind::Float(v) => (self.constant(b, pos, Value::Float(*v))?, Ty::Float),
-            ExprKind::Bool(v) => (self.constant(b, pos, Value::Bool(*v))?, Ty::Bool),
+            ExprKind::Float(v) => (self.constant(b, pos, Constant::Float(*v))?, Ty::Float),
+            ExprKind::Bool(v) => (self.constant(b, pos, Constant::Bool(*v))?, Ty::Bool),
             ExprKind::Text(parts) => (self.text(b, pos, parts)?, Ty::Text),
             ExprKind::Name(name) => {
                 if let Some(l) = b.lookup(name) {
@@ -2104,7 +2341,7 @@ impl<'a> Tables<'a> {
                 if let ExprKind::Int(v) = inner.kind
                     && v == i64::MIN.unsigned_abs()
                 {
-                    return Ok((self.constant(b, pos, Value::Int(i64::MIN))?, Ty::Int));
+                    return Ok((self.constant(b, pos, Constant::Int(i64::MIN))?, Ty::Int));
                 }
                 let (src, ty) = self.expr(b, inner, expected)?;
                 if !matches!(ty, Ty::Int | Ty::Float) {
@@ -2208,7 +2445,10 @@ impl<'a> Tables<'a> {
                     if self.enums[id].with_data {
                         return Ok((self.choice(b, pos, id, c, &[])?, Ty::Enum(id)));
                     }
-                    return Ok((self.constant(b, pos, Value::Case(count(c)))?, Ty::Enum(id)));
+                    return Ok((
+                        self.constant(b, pos, Constant::Case(count(c)))?,
+                        Ty::Enum(id),
+                    ));
                 }
                 // `module.CONSTANT`
                 if let Some(alias) = self.path_name(b, base)
@@ -2244,7 +2484,7 @@ impl<'a> Tables<'a> {
                 (dst, ty)
             }
             ExprKind::None => match expected {
-                Some(ty @ Ty::Optional(_)) => (self.constant(b, pos, Value::Unit)?, ty.clone()),
+                Some(ty @ Ty::Optional(_)) => (self.constant(b, pos, Constant::Unit)?, ty.clone()),
                 Some(ty) => return self.mismatch(pos, ty, &Ty::Optional(Box::new(ty.clone()))),
                 None => {
                     return error(
@@ -2255,6 +2495,14 @@ impl<'a> Tables<'a> {
                     );
                 }
             },
+            ExprKind::SelfValue if b.component => {
+                return error(
+                    pos,
+                    "E0230",
+                    "a component does not use `self`",
+                    Some("write the name of the state or the function alone"),
+                );
+            }
             ExprKind::SelfValue => match b.self_type {
                 Some(id) => (0, Ty::Record(id)),
                 None => return error(pos, "E0230", "`self` belongs to methods", None),
@@ -2271,9 +2519,9 @@ impl<'a> Tables<'a> {
 
     fn text(&mut self, b: &mut Body, pos: Pos, parts: &'a [TextPart]) -> Res<Reg> {
         match parts {
-            [] => return self.constant(b, pos, Value::Text("".into())),
+            [] => return self.constant(b, pos, Constant::Text(String::new())),
             [TextPart::Literal(s)] => {
-                return self.constant(b, pos, Value::Text(s.as_str().into()));
+                return self.constant(b, pos, Constant::Text(s.as_str().into()));
             }
             _ => {}
         }
@@ -2281,9 +2529,10 @@ impl<'a> Tables<'a> {
         let mut enums = Vec::with_capacity(parts.len());
         for (slot, part) in (start..).zip(parts) {
             let (src, enum_id) = match part {
-                TextPart::Literal(s) => {
-                    (self.constant(b, pos, Value::Text(s.as_str().into()))?, None)
-                }
+                TextPart::Literal(s) => (
+                    self.constant(b, pos, Constant::Text(s.as_str().into()))?,
+                    None,
+                ),
                 TextPart::Expr(e) => {
                     let (r, ty) = self.expr(b, e, None)?;
                     (r, self.printable(e.pos, &ty)?)
@@ -2318,6 +2567,26 @@ impl<'a> Tables<'a> {
             _ => match &callee.kind {
                 ExprKind::Member(target, method) => {
                     self.member_call(b, pos, target, method, args, false)
+                }
+                ExprKind::Name(name)
+                    if b.component
+                        && b.self_type
+                            .is_some_and(|id| self.methods.contains_key(&(id, name.as_str()))) =>
+                {
+                    let id = b.self_type.unwrap_or_default();
+                    if let Some(method) = self.methods.get(&(id, name.as_str())) {
+                        b.calls.push((method.index, pos));
+                    }
+                    let this = Place {
+                        root: 0,
+                        path: Vec::new(),
+                        ty: Ty::Record(id),
+                        mutable: false,
+                        weak: false,
+                        entry: false,
+                    };
+                    self.require_runtime(pos)?;
+                    self.method_call(b, pos, id, callee, &this, name, args)
                 }
                 ExprKind::Name(name) => {
                     let method = b
@@ -2468,7 +2737,7 @@ impl<'a> Tables<'a> {
         }
         let total = count(data.len() + 1);
         let start = Self::register(b, pos, total)?;
-        let tag = self.constant(b, pos, Value::Case(count(case)))?;
+        let tag = self.constant(b, pos, Constant::Case(count(case)))?;
         b.emit(Instr::Move {
             dst: start,
             src: tag,

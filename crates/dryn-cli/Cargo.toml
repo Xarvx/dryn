@@ -10,6 +10,8 @@ publish = false
 
 [dependencies]
 dryn-fmt = { path = "../dryn-fmt", version = "0.0.0" }
+dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
+dryn-runtime = { path = "../dryn-runtime", version = "0.0.0" }
 dryn-vm = { path = "../dryn-vm", version = "0.0.0" }
 dryn-dscript = { path = "../dryn-dscript", version = "0.0.0" }
 

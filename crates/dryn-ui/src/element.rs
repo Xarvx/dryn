@@ -134,6 +134,13 @@ impl<M> Element<M> {
         self
     }
 
+    /// Changes how it is sized and places its children.
+    #[must_use]
+    pub fn layout(mut self, change: impl FnOnce(&mut Style)) -> Self {
+        change(&mut self.style);
+        self
+    }
+
     /// Children in the middle, both ways.
     #[must_use]
     pub fn centered(mut self) -> Self {

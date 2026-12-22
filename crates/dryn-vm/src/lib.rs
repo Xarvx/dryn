@@ -10,7 +10,10 @@ mod value;
 mod verify;
 mod vm;
 
-pub use bytecode::{BinOp, Class, Function, Instr, OnError, Program, Reg, Step};
+pub use bytecode::{
+    BinOp, Class, Component, Constant, Function, Instr, OnError, Program, Property, Reg, Step,
+    Trigger, Widget,
+};
 pub use value::{Dict, Items, Key, Object, Value};
 pub use verify::{VerifyError, verify};
-pub use vm::{Leak, MAX_CALL_DEPTH, Report, RuntimeError, run};
+pub use vm::{Handler, Leak, MAX_CALL_DEPTH, Node, Report, RuntimeError, Session, run};

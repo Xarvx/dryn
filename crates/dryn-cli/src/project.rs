@@ -2,8 +2,8 @@
 
 //! Projects on disk: `dryn new`, finding the entry file and `dryn fmt`.
 //!
-//! The layout follows section 3 of `docs/tooling-spec.md`. Components do not exist yet, so a
-//! new project is a console program that starts at `src/main.ds`.
+//! The layout follows section 3 of `docs/tooling-spec.md`. A new project is a console program that
+//! starts at `src/main.ds`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use crate::read;
 
 const MANIFEST: &str = "dryn.toml";
-const ENTRY: &str = "src/main.ds";
+pub(crate) const ENTRY: &str = "src/main.ds";
 
 /// The file to run for `path`: itself, or the entry of the project in that folder.
 pub(crate) fn entry(path: &str) -> Result<String, String> {

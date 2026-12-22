@@ -1,0 +1,22 @@
+## The M3 demo: a counter in a window.
+
+pub component Counter:
+    state count = 0
+
+    fn label() -> Text:
+        if count == 1: return "1 clic"
+        return "{count} clics"
+
+    view:
+        Column align = center justify = center gap = 16:
+            Text label() lang = "es"
+            Row gap = 8:
+                Button "Restar" lang = "es":
+                    on click:
+                        count -= 1
+                Button "Sumar" lang = "es":
+                    on click:
+                        count += 1
+            if count != 0:
+                Button "Volver a cero" lang = "es":
+                    on click: count = 0

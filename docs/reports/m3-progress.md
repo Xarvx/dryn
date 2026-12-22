@@ -8,13 +8,25 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
 - `dryn-layout`: rows and columns over `taffy`, with `start` and `end`, mirrored for right-to-left.
 - `dryn-ui`: `text`, `button`, `row` and `column`; state and messages; clicks, hover, keyboard focus (Tab, Shift+Tab, Enter, Space) and a semantic tree with `lang`.
+- DScript: `component`, `state`, component functions, `view`, `if` and `for` in the view, and `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Properties: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when the entry file has a `pub component`.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
 ```powershell
-cargo run --release -p dryn-ui --example counter
+cargo run --release -p dryn-cli -- run examples/counter.ds
 ```
 
-Add `-- --cpu` to draw on the CPU.
+The same demo written in Rust is `cargo run --release -p dryn-ui --example counter`; add `-- --cpu` to draw on the CPU.
+
+## Provisional rules
+
+`docs/dscript-spec.md` does not say these; they wait for approval:
+
+- The app is the only `pub component` of the entry file. Two are an error (`E0405`).
+- A view has one widget at the top (`E0404`).
+- A view cannot change the state, not even through a function (`E0406`).
+- A component does not write `self`: it uses its states and functions by name.
+- A run-time error closes the app and prints the error.
 
 ## Measurements
 
@@ -34,10 +46,12 @@ With text (a title, a number and two labels), one run of each: GPU with Direct3D
 
 The Counter, written in Rust, works in a real window: clicks and keys sent to the window gave the expected count. Memory and size are about the same (GPU 141 MB, CPU 18 MB, 10.3 MB program). One run of each.
 
+The Counter in DScript, also driven with clicks and keys in a real 800 x 600 window, uses 135 to 144 MB with the GPU (two runs, right after the clicks). `dryn.exe`, which includes the compiler, is 11.2 MB.
+
 ## Problem: memory
 
-`docs/render-spec.md` asks for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. **[Open]** The project owner postponed the choice until the Counter app exists.
+`docs/render-spec.md` asks for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. **[Open]** The project owner postponed the choice until the Counter app existed; it now does, so the choice is due.
 
 ## Not done
 
-The `component`, `state`, `view` and `on` syntax of DScript; `TextField`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, color emoji are not drawn, and there is no text editing or IME yet. `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.
+`prop`, `let`, `watch` and `view on` in components, and components inside others; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextField`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, color emoji are not drawn, and there is no text editing or IME yet. `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.

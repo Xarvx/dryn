@@ -10,10 +10,13 @@ use std::rc::{Rc, Weak};
 use crate::value::Dead;
 use crate::verify::verify;
 use crate::{BinOp, Function, Instr, Items, Object, OnError, Program, Reg, Step, Value};
-use crate::{Dict, Key};
+use crate::{Dict, Key, Property, Trigger, Widget};
 
 /// Deepest chain of calls before the program stops.
 pub const MAX_CALL_DEPTH: usize = 10_000;
+
+/// Deepest nesting of widgets; the parser accepts far less.
+const MAX_WIDGET_DEPTH: usize = 256;
 
 /// Why a program stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +162,197 @@ impl Frame {
     }
 }
 
+/// What happens when a widget gets an event: a function and the values it was given when the
+/// view was built.
+#[derive(Debug, Clone)]
+pub struct Handler {
+    func: u32,
+    args: Vec<Value>,
+}
+
+/// A widget described by a view.
+#[derive(Debug, Clone)]
+pub struct Node {
+    /// Which widget.
+    pub widget: Widget,
+    /// Its properties, in the order they were written.
+    pub properties: Vec<(Property, Value)>,
+    /// What it does on each event.
+    pub handlers: Vec<(Trigger, Handler)>,
+    /// Widgets inside.
+    pub children: Vec<Node>,
+}
+
+/// The widgets described so far.
+#[derive(Default)]
+struct Tree {
+    open: Vec<Node>,
+    done: Vec<Node>,
+}
+
+/// What a call leaves for the host.
+#[derive(Default)]
+struct Host {
+    constants: Vec<Value>,
+    /// Set while a view is being built.
+    tree: Option<Tree>,
+    /// What the outermost function returned.
+    result: Value,
+}
+
+impl Host {
+    /// The widget being described.
+    fn node(&mut self) -> Result<&mut Node, Failure> {
+        let tree = self.tree.as_mut().ok_or_else(bad)?;
+        tree.open.last_mut().ok_or_else(bad)
+    }
+}
+
+/// A program that stays loaded, so the host can ask for its widgets and send it events.
+///
+/// After an error the state may be half changed: the host should stop the program.
+pub struct Session<'o> {
+    program: Program,
+    dead: Dead,
+    objects: Objects,
+    host: Host,
+    out: Box<dyn Write + 'o>,
+    app: Value,
+}
+
+impl<'o> Session<'o> {
+    /// Checks the program, runs its top-level statements and creates its component, if it has
+    /// one.
+    ///
+    /// # Errors
+    ///
+    /// See [`run`].
+    pub fn start(program: Program, out: Box<dyn Write + 'o>) -> Result<Self, RuntimeError> {
+        verify(&program).map_err(|e| RuntimeError {
+            code: BAD,
+            file: 0,
+            line: 0,
+            message: format!("invalid bytecode: {e}"),
+        })?;
+        let host = Host {
+            constants: program.constants.iter().map(Value::from).collect(),
+            ..Host::default()
+        };
+        let component = program.component;
+        let mut session = Self {
+            program,
+            dead: Rc::default(),
+            objects: Objects::default(),
+            host,
+            out,
+            app: Value::Unit,
+        };
+        session.call(0, Vec::new())?;
+        if let Some(component) = component {
+            session.app = session.call(component.create, Vec::new())?;
+        }
+        Ok(session)
+    }
+
+    fn call(&mut self, func: u32, args: Vec<Value>) -> Result<Value, RuntimeError> {
+        let index = func as usize;
+        let invalid = || RuntimeError {
+            code: BAD,
+            file: 0,
+            line: 0,
+            message: "invalid bytecode".to_owned(),
+        };
+        let function = self.program.functions.get(index).ok_or_else(invalid)?;
+        let mut frame = new_frame(function, index, 0);
+        for (slot, value) in frame.regs.iter_mut().zip(args) {
+            *slot = value;
+        }
+        let mut frames = vec![frame];
+        let result = execute(
+            &self.program,
+            &mut frames,
+            &self.dead,
+            &mut self.objects,
+            &mut self.host,
+            &mut *self.out,
+        );
+        if result.is_err() {
+            // A program stopped by an error runs no more `drop` blocks.
+            drop(frames);
+            self.host.tree = None;
+            self.dead.borrow_mut().clear();
+        }
+        result.map(|()| std::mem::take(&mut self.host.result))
+    }
+
+    /// Describes the widgets for the current state. A program without a component has none.
+    ///
+    /// # Errors
+    ///
+    /// See [`run`].
+    pub fn view(&mut self) -> Result<Vec<Node>, RuntimeError> {
+        let Some(component) = self.program.component else {
+            return Ok(Vec::new());
+        };
+        self.host.tree = Some(Tree::default());
+        self.call(component.view, vec![self.app.clone()])?;
+        Ok(self.host.tree.take().unwrap_or_default().done)
+    }
+
+    /// Runs what a widget does on an event.
+    ///
+    /// # Errors
+    ///
+    /// See [`run`].
+    pub fn fire(&mut self, handler: &Handler) -> Result<(), RuntimeError> {
+        self.call(handler.func, handler.args.clone())?;
+        Ok(())
+    }
+
+    /// Releases the component and reports the objects that were never freed. Widgets and
+    /// handlers must be dropped before.
+    ///
+    /// # Errors
+    ///
+    /// See [`run`].
+    pub fn finish(mut self) -> Result<Report, RuntimeError> {
+        self.app = Value::Unit;
+        // With nothing to call, this only runs the `drop` blocks that are waiting.
+        execute(
+            &self.program,
+            &mut Vec::new(),
+            &self.dead,
+            &mut self.objects,
+            &mut self.host,
+            &mut *self.out,
+        )?;
+        self.flush()?;
+        Ok(self.objects.collect(&self.program, &self.dead))
+    }
+
+    /// Writes out what the program printed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `R0005` if the output cannot be written.
+    pub fn flush(&mut self) -> Result<(), RuntimeError> {
+        self.out.flush().map_err(|e| RuntimeError {
+            code: "R0005",
+            file: 0,
+            line: 0,
+            message: format!("cannot write the output: {e}"),
+        })
+    }
+}
+
+impl Drop for Session<'_> {
+    fn drop(&mut self) {
+        // Objects that hold each other would never be freed otherwise.
+        self.app = Value::Unit;
+        self.objects.collect(&self.program, &self.dead);
+    }
+}
+
 /// Runs the top-level function of `program`, writing `print` lines to `out`. The report lists
 /// objects that were never freed.
 ///
@@ -167,26 +361,7 @@ impl Frame {
 /// Returns a [`RuntimeError`] for an arithmetic failure, an index out of range, too deep
 /// recursion, a failed write or malformed bytecode.
 pub fn run(program: &Program, out: &mut dyn Write) -> Result<Report, RuntimeError> {
-    let invalid = |message: String| RuntimeError {
-        code: BAD,
-        file: 0,
-        line: 0,
-        message,
-    };
-    verify(program).map_err(|e| invalid(format!("invalid bytecode: {e}")))?;
-    let main = program
-        .functions
-        .first()
-        .ok_or_else(|| invalid("invalid bytecode".to_owned()))?;
-    let dead: Dead = Rc::default();
-    let mut frames = vec![new_frame(main, 0, 0)];
-    let mut objects = Objects::default();
-    let result = execute(program, &mut frames, &dead, &mut objects, out);
-    // A program stopped by an error runs no more `drop` blocks.
-    drop(frames);
-    dead.borrow_mut().clear();
-    let report = objects.collect(program, &dead);
-    result.map(|()| report)
+    Session::start(program.clone(), Box::new(out))?.finish()
 }
 
 fn execute(
@@ -194,6 +369,7 @@ fn execute(
     frames: &mut Vec<Frame>,
     dead: &Dead,
     objects: &mut Objects,
+    host: &mut Host,
     out: &mut dyn Write,
 ) -> Result<(), RuntimeError> {
     loop {
@@ -211,11 +387,13 @@ fn execute(
             return Ok(());
         };
         let (file, line) = location(program, frame.func, frame.pc);
-        step(program, frames, dead, objects, out).map_err(|(code, message)| RuntimeError {
-            code,
-            file,
-            line,
-            message,
+        step(program, frames, dead, objects, host, out).map_err(|(code, message)| {
+            RuntimeError {
+                code,
+                file,
+                line,
+                message,
+            }
         })?;
     }
 }
@@ -271,6 +449,7 @@ fn step(
     frames: &mut Vec<Frame>,
     dead: &Dead,
     objects: &mut Objects,
+    host: &mut Host,
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let depth = frames.len();
@@ -280,7 +459,7 @@ fn step(
     frame.pc += 1;
     match instr {
         Instr::Const { dst, k } => {
-            let v = program.constants.get(*k as usize).ok_or_else(bad)?.clone();
+            let v = host.constants.get(*k as usize).ok_or_else(bad)?.clone();
             frame.set(*dst, v)?;
         }
         Instr::Move { dst, src } => {
@@ -358,11 +537,15 @@ fn step(
             };
             let (dst, discard) = (frame.dst, frame.discard);
             frames.pop();
-            if !discard && let Some(caller) = frames.last_mut() {
-                if let (Some(r), Some(this)) = (keep_self, this) {
-                    caller.set(r, this)?;
+            match frames.last_mut() {
+                _ if discard => {}
+                Some(caller) => {
+                    if let (Some(r), Some(this)) = (keep_self, this) {
+                        caller.set(r, this)?;
+                    }
+                    caller.set(dst, value)?;
                 }
-                caller.set(dst, value)?;
+                None => host.result = value,
             }
         }
         Instr::New {
@@ -502,6 +685,42 @@ fn step(
                 Rc::make_mut(rc).0.push(new);
                 Ok(Value::Unit)
             })?;
+        }
+        Instr::Open { widget } => {
+            let tree = host.tree.as_mut().ok_or_else(bad)?;
+            if tree.open.len() >= MAX_WIDGET_DEPTH {
+                return Err(bad());
+            }
+            tree.open.push(Node {
+                widget: *widget,
+                properties: Vec::new(),
+                handlers: Vec::new(),
+                children: Vec::new(),
+            });
+        }
+        Instr::Property { property, src } => {
+            let value = frame.get(*src)?.clone();
+            host.node()?.properties.push((*property, value));
+        }
+        Instr::Handler {
+            event,
+            func,
+            args,
+            argc,
+        } => {
+            let handler = Handler {
+                func: *func,
+                args: frame.range(*args, *argc)?.to_vec(),
+            };
+            host.node()?.handlers.push((*event, handler));
+        }
+        Instr::Close => {
+            let tree = host.tree.as_mut().ok_or_else(bad)?;
+            let node = tree.open.pop().ok_or_else(bad)?;
+            match tree.open.last_mut() {
+                Some(parent) => parent.children.push(node),
+                None => tree.done.push(node),
+            }
         }
         Instr::Print { src, enum_id } => {
             let mut text = String::new();

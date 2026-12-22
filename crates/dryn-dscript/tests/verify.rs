@@ -107,3 +107,45 @@ fn broken_structure_is_rejected() {
     );
     broken(|p| p.functions[0].file = 40, "unknown file");
 }
+
+#[test]
+fn components_and_handlers_are_checked() {
+    let src = "pub component C:
+    state n = 0
+    view:
+        Button \"a\":
+            on click: n += 1
+fn other(): print(1)
+";
+    let good = compile_program("main", parse(src).unwrap(), |_| Err(String::new())).unwrap();
+    assert_eq!(verify(&good), Ok(()));
+
+    let mut p = good.clone();
+    p.component.as_mut().unwrap().view = function(&good, "other");
+    rejected(&p, "bad component");
+
+    let change = |to: u32, count: u32| {
+        let mut p = good.clone();
+        for i in p.functions.iter_mut().flat_map(|f| &mut f.code) {
+            if let Instr::Handler { func, argc, .. } = i {
+                (*func, *argc) = (to, count);
+            }
+        }
+        p
+    };
+    rejected(&change(function(&good, "other"), 0), "bad event handler");
+    rejected(&change(99, 1), "unknown function");
+
+    // Widgets outside a view, and one that is never opened.
+    for instr in [
+        Instr::Open {
+            widget: dryn_vm::Widget::Row,
+        },
+        Instr::Close,
+    ] {
+        let mut p = good.clone();
+        p.functions[0].code.insert(0, instr);
+        p.functions[0].lines.insert(0, 1);
+        assert_eq!(dryn_vm::run(&p, &mut Vec::new()).unwrap_err().code, "R0100");
+    }
+}

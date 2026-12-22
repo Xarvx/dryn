@@ -9,8 +9,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::ast::{
     Arg, Arm, BinOp, Block, Branch, Condition, DeclKind, Expr, ExprKind, Field, Function, Member,
-    MemberKind, Module, Param, Pattern, Pos, Receiver, Stmt, StmtKind, TextPart, Type, Variant,
-    Visibility,
+    MemberKind, Module, Param, Pattern, Pos, Property, Receiver, Stmt, StmtKind, TextPart, Type,
+    Variant, Visibility,
 };
 use crate::error::Diagnostic;
 use crate::lexer::{Kind, Token, lex};
@@ -25,18 +25,7 @@ type Res<T> = Result<T, Diagnostic>;
 
 /// Keywords of features that arrive in later milestones.
 const LATER: &[&str] = &[
-    "component",
-    "view",
-    "state",
-    "prop",
-    "on",
-    "watch",
-    "async",
-    "await",
-    "spawn",
-    "offload",
-    "shared",
-    "extern",
+    "prop", "watch", "async", "await", "spawn", "offload", "shared", "extern",
 ];
 
 struct Parser<'a> {
@@ -49,6 +38,8 @@ struct Parser<'a> {
     /// Added to every position: used when parsing `{expr}` inside a text.
     origin: Option<Pos>,
     comments: Vec<String>,
+    /// Inside a `view:`, where a name starts a widget.
+    in_view: bool,
 }
 
 /// Parses a whole source file.
@@ -66,6 +57,7 @@ pub fn parse(src: &str) -> Res<Module> {
         brackets: 0,
         origin: None,
         comments: Vec::new(),
+        in_view: false,
     };
     let mut body = Vec::new();
     loop {
@@ -317,8 +309,12 @@ impl<'a> Parser<'a> {
     }
 
     fn statement_kind(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
+        if self.in_view {
+            return self.view_statement(comment);
+        }
         let vis = self.visibility()?;
         let kind = match self.peek() {
+            Kind::Keyword("component") => self.component(vis, comment)?,
             Kind::Keyword("let") => self.declare(vis, DeclKind::Let, comment)?,
             Kind::Keyword("var") => self.declare(vis, DeclKind::Var, comment)?,
             Kind::Keyword("const") => self.declare(vis, DeclKind::Const, comment)?,
@@ -337,19 +333,7 @@ impl<'a> Parser<'a> {
             Kind::Keyword("choice") => self.enum_decl(vis, true, comment)?,
             _ if vis != Visibility::Private => return self.unexpected("a declaration after `pub`"),
             Kind::Keyword("if") => self.if_stmt(comment)?,
-            Kind::Keyword("for") => {
-                self.bump();
-                let name = self.name()?;
-                if !self.eat_word("in") {
-                    return self.unexpected("`in`");
-                }
-                let iter = self.expr()?;
-                StmtKind::For {
-                    name,
-                    iter,
-                    body: self.block(comment)?,
-                }
-            }
+            Kind::Keyword("for") => self.for_stmt(comment)?,
             Kind::Keyword("while") => {
                 self.bump();
                 let cond = self.expr()?;
@@ -502,6 +486,20 @@ impl<'a> Parser<'a> {
         } else {
             Ok(Condition::Expr(self.expr()?))
         }
+    }
+
+    fn for_stmt(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
+        self.bump();
+        let name = self.name()?;
+        if !self.eat_word("in") {
+            return self.unexpected("`in`");
+        }
+        let iter = self.expr()?;
+        Ok(StmtKind::For {
+            name,
+            iter,
+            body: self.block(comment)?,
+        })
     }
 
     fn if_stmt(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
@@ -791,6 +789,132 @@ impl<'a> Parser<'a> {
             by_ref,
             name,
             members,
+        })
+    }
+
+    fn component(&mut self, vis: Visibility, comment: &mut Option<String>) -> Res<StmtKind> {
+        self.bump();
+        let name = self.name()?;
+        self.open_body(comment)?;
+        let mut members = Vec::new();
+        while !self.body_done() {
+            let comments = std::mem::take(&mut self.comments);
+            let mut comment_after = None;
+            let vis = self.visibility()?;
+            let kind = if self.eat_word("state") {
+                let name = self.name()?;
+                let ty = if self.eat(":") {
+                    Some(self.ty()?)
+                } else {
+                    None
+                };
+                if !self.eat("=") {
+                    return self.error(
+                        "E0105",
+                        "a `state` needs a first value",
+                        Some("write `= value`"),
+                    );
+                }
+                let default = Some(self.expr()?);
+                comment_after = self.end_line()?;
+                MemberKind::State(Field {
+                    vis,
+                    name,
+                    ty,
+                    default,
+                })
+            } else if self.is_word("fn") {
+                MemberKind::Method(self.function(vis, &mut comment_after)?)
+            } else if vis == Visibility::Private && self.eat_word("view") {
+                if self.is_word("on") {
+                    return self.error(
+                        "E0102",
+                        "a view for some platforms is not supported yet",
+                        Some("it arrives in a later milestone"),
+                    );
+                }
+                self.in_view = true;
+                let body = self.block(&mut comment_after)?;
+                self.in_view = false;
+                MemberKind::View(body)
+            } else if self.is_word("let") {
+                return self.error(
+                    "E0102",
+                    "`let` in a component is not supported yet",
+                    Some("use a function that returns the value"),
+                );
+            } else {
+                return self.unexpected("`state`, `fn` or `view`");
+            };
+            members.push(Member {
+                comments,
+                comment_after,
+                kind,
+            });
+        }
+        Ok(StmtKind::Component { vis, name, members })
+    }
+
+    /// What a view may contain: widgets, `if`, `for` and the handlers of a widget.
+    fn view_statement(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
+        match self.peek() {
+            Kind::Keyword("if") => self.if_stmt(comment),
+            Kind::Keyword("for") => self.for_stmt(comment),
+            Kind::Keyword("on") => {
+                self.bump();
+                let event = self.name()?;
+                let binding = if self.peek() == Kind::Ident {
+                    Some(self.name()?)
+                } else {
+                    None
+                };
+                self.in_view = false;
+                let body = self.block(comment)?;
+                self.in_view = true;
+                Ok(StmtKind::On {
+                    event,
+                    binding,
+                    body,
+                })
+            }
+            Kind::Ident => self.widget(comment),
+            _ => self.unexpected("a widget, `if`, `for` or `on`"),
+        }
+    }
+
+    fn widget(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
+        let name = self.name()?;
+        let property = |p: &Self| p.peek() == Kind::Ident && p.peek_at(1) == Kind::Punct("=");
+        let ends = |p: &Self| {
+            matches!(
+                p.peek(),
+                Kind::Punct(":") | Kind::Newline | Kind::Eof | Kind::Comment | Kind::DocComment
+            )
+        };
+        let value = if ends(self) || property(self) {
+            None
+        } else {
+            Some(self.expr()?)
+        };
+        let mut properties = Vec::new();
+        while property(self) {
+            let pos = self.pos();
+            let name = self.name()?;
+            self.expect("=")?;
+            let value = self.expr()?;
+            properties.push(Property { name, value, pos });
+        }
+        let body = if self.is_punct(":") {
+            Some(self.block(comment)?)
+        } else {
+            *comment = self.end_line()?;
+            None
+        };
+        Ok(StmtKind::Widget {
+            name,
+            value,
+            properties,
+            body,
         })
     }
 
@@ -1259,6 +1383,7 @@ impl<'a> Parser<'a> {
             depth: self.depth,
             brackets: 0,
             origin: Some(pos),
+            in_view: false,
             comments: Vec::new(),
         };
         let e = sub.expr()?;
