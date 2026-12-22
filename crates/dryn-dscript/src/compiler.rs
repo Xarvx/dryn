@@ -32,6 +32,7 @@ enum Ty {
     Bool,
     Text,
     List(Box<Ty>),
+    Map(Box<Ty>, Box<Ty>),
     Record(usize),
     /// `enum` or `choice`; the table says which.
     Enum(usize),
@@ -117,6 +118,8 @@ struct Place {
     ty: Ty,
     mutable: bool,
     weak: bool,
+    /// The last step is a `Map` key, which may not exist.
+    entry: bool,
 }
 
 struct EnumInfo<'a> {
@@ -807,6 +810,10 @@ impl<'a> Tables<'a> {
     fn exposed(&self, pos: Pos, ty: &Ty) -> Res<()> {
         let hidden = match ty {
             Ty::List(inner) | Ty::Optional(inner) => return self.exposed(pos, inner),
+            Ty::Map(key, value) => {
+                self.exposed(pos, key)?;
+                return self.exposed(pos, value);
+            }
             Ty::Record(i) => (!self.records[*i].public).then(|| &self.records[*i].name),
             Ty::Enum(i) => (!self.enums[*i].public).then(|| &self.enums[*i].name),
             _ => None,
@@ -850,6 +857,9 @@ impl<'a> Tables<'a> {
             Ty::Bool => "Bool".to_owned(),
             Ty::Text => "Text".to_owned(),
             Ty::List(inner) => format!("List[{}]", self.name_of(inner)),
+            Ty::Map(key, value) => {
+                format!("Map[{}, {}]", self.name_of(key), self.name_of(value))
+            }
             Ty::Record(i) => self.records[*i].name.clone(),
             Ty::Enum(i) => self.enums[*i].name.clone(),
             Ty::Optional(inner) => format!("{}?", self.name_of(inner)),
@@ -867,6 +877,75 @@ impl<'a> Tables<'a> {
             ),
             None,
         )
+    }
+
+    /// `Map[key, value]`, if those types are allowed.
+    fn map_type(&self, pos: Pos, key: Ty, value: Ty) -> Res<Ty> {
+        let simple = match &key {
+            Ty::Int | Ty::Text | Ty::Bool => true,
+            Ty::Enum(i) => !self.enums[*i].with_data,
+            _ => false,
+        };
+        if !simple {
+            return error(
+                pos,
+                "E0204",
+                format!("{} cannot be a `Map` key", self.name_of(&key)),
+                Some("use `Int`, `Text`, `Bool` or an `enum`"),
+            );
+        }
+        if matches!(value, Ty::Optional(_)) {
+            return error(
+                pos,
+                "E0204",
+                "a `Map` value cannot be optional",
+                Some("a missing key already reads as `none`"),
+            );
+        }
+        Ok(Ty::Map(Box::new(key), Box::new(value)))
+    }
+
+    /// `{key: value, ...}`
+    fn map_literal(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        entries: &'a [(Expr, Expr)],
+        expected: Option<&Ty>,
+    ) -> Res<(Reg, Ty)> {
+        let (mut key, mut value) = match expected {
+            Some(Ty::Map(k, v)) => (Some((**k).clone()), Some((**v).clone())),
+            _ => (None, None),
+        };
+        let start = Self::register(b, pos, count(entries.len()).saturating_mul(2))?;
+        let mut slot = start;
+        for (k, v) in entries {
+            for (item, wanted) in [(k, &mut key), (v, &mut value)] {
+                let (r, ty) = self.expr(b, item, wanted.as_ref())?;
+                match wanted {
+                    Some(wanted) => self.require(item.pos, wanted, &ty)?,
+                    None => *wanted = Some(ty),
+                }
+                b.emit(Instr::Move { dst: slot, src: r });
+                slot += 1;
+            }
+        }
+        let (Some(key), Some(value)) = (key, value) else {
+            return error(
+                pos,
+                "E0224",
+                "the type of this empty map is unknown",
+                Some("write it: `var ages: Map[Text, Int] = {}`"),
+            );
+        };
+        let ty = self.map_type(pos, key, value)?;
+        let dst = Self::register(b, pos, 1)?;
+        b.emit(Instr::NewMap {
+            dst,
+            start,
+            count: count(entries.len()),
+        });
+        Ok((dst, ty))
     }
 
     fn require(&self, pos: Pos, wanted: &Ty, found: &Ty) -> Res<()> {
@@ -901,7 +980,20 @@ impl<'a> Tables<'a> {
                 };
                 return Ok(Ty::List(Box::new(self.resolve(inner, pos)?)));
             }
-            "Map" | "Bytes" | "Time" | "Duration" => {
+            "Map" => {
+                let [key, value] = args.as_slice() else {
+                    return error(
+                        pos,
+                        "E0204",
+                        "`Map` takes two types: `Map[Text, Int]`",
+                        None,
+                    );
+                };
+                let key = self.resolve(key, pos)?;
+                let value = self.resolve(value, pos)?;
+                return self.map_type(pos, key, value);
+            }
+            "Bytes" | "Time" | "Duration" => {
                 return unsupported(pos, &format!("`{name}`"));
             }
             _ => None,
@@ -1413,8 +1505,18 @@ impl<'a> Tables<'a> {
             (None, Ty::Int, start)
         } else {
             let (r, ty) = self.expr(b, iter, None)?;
-            let Ty::List(inner) = ty else {
-                return error(iter.pos, "E0203", "`for` needs a list or a range", None);
+            // Looping over a map visits its keys.
+            let (r, inner) = match ty {
+                Ty::List(inner) => (r, *inner),
+                Ty::Map(key, _) => {
+                    let keys = Self::register(b, pos, 1)?;
+                    b.emit(Instr::Keys { dst: keys, map: r });
+                    (keys, *key)
+                }
+                _ => {
+                    let message = "`for` needs a list, a map or a range";
+                    return error(iter.pos, "E0203", message, None);
+                }
             };
             // A copy, so changing the variable inside the loop does not change the loop.
             let list = Self::register(b, pos, 1)?;
@@ -1424,7 +1526,7 @@ impl<'a> Tables<'a> {
                 dst: index,
                 src: zero,
             });
-            (Some(list), *inner, b.here())
+            (Some(list), inner, b.here())
         };
         // Leaving a list loop happens when the index reaches the length.
         let exit = if let Some(list) = list {
@@ -1788,6 +1890,7 @@ impl<'a> Tables<'a> {
             root,
             path: Vec::new(),
             ty,
+            entry: false,
             mutable: false,
             weak: false,
         };
@@ -1808,6 +1911,7 @@ impl<'a> Tables<'a> {
                     root: 0,
                     path: vec![Step::Field(i)],
                     ty,
+                    entry: false,
                     mutable: b.self_mutable,
                     weak,
                 }
@@ -1829,17 +1933,16 @@ impl<'a> Tables<'a> {
             }
             ExprKind::Index(base, index) => {
                 let mut place = self.place(b, base)?;
-                let Ty::List(inner) = place.ty else {
-                    return error(e.pos, "E0203", "only a list can be indexed", None);
-                };
-                let (r, found) = self.expr(b, index, Some(&Ty::Int))?;
-                self.require(index.pos, &Ty::Int, &found)?;
+                let (key, ty, entry) = self.indexed(e.pos, &place.ty)?;
+                let (r, found) = self.expr(b, index, Some(&key))?;
+                self.require(index.pos, &key, &found)?;
                 // A private copy, so the index cannot change before it is used.
                 let at = Self::register(b, e.pos, 1)?;
                 b.emit(Instr::Move { dst: at, src: r });
                 place.path.push(Step::Index(at));
                 Place {
-                    ty: *inner,
+                    ty,
+                    entry,
                     weak: false,
                     ..place
                 }
@@ -1849,6 +1952,20 @@ impl<'a> Tables<'a> {
                 fixed(r, ty)
             }
         })
+    }
+
+    /// For `value[index]`: the type of the index, the type read, and whether it may be missing.
+    fn indexed(&self, pos: Pos, ty: &Ty) -> Res<(Ty, Ty, bool)> {
+        match ty {
+            Ty::List(inner) => Ok((Ty::Int, (**inner).clone(), false)),
+            Ty::Map(key, value) => Ok(((**key).clone(), Ty::Optional(value.clone()), true)),
+            _ => error(
+                pos,
+                "E0203",
+                format!("{} cannot be indexed", self.name_of(ty)),
+                matches!(ty, Ty::Optional(_)).then_some("unwrap it with `if let` first"),
+            ),
+        }
     }
 
     /// Loads the value of a place into a register.
@@ -1887,8 +2004,13 @@ impl<'a> Tables<'a> {
     ) -> Res<()> {
         let place = self.place(b, target)?;
         Self::require_mutable(b, target.pos, &place)?;
-        let (mut src, found) = self.expr(b, value, Some(&place.ty))?;
-        self.require(value.pos, &place.ty, &found)?;
+        // Assigning to a key takes a value, even though reading it may give `none`.
+        let wanted = match &place.ty {
+            Ty::Optional(inner) if place.entry && op.is_none() => (**inner).clone(),
+            ty => ty.clone(),
+        };
+        let (mut src, found) = self.expr(b, value, Some(&wanted))?;
+        self.require(value.pos, &wanted, &found)?;
         if let Some(op) = op {
             let current = Self::read(b, target.pos, &place)?;
             let dst = Self::register(b, target.pos, 1)?;
@@ -2065,18 +2187,16 @@ impl<'a> Tables<'a> {
             }
             ExprKind::Index(base, index) => {
                 let (obj, ty) = self.expr(b, base, None)?;
-                let Ty::List(inner) = ty else {
-                    return error(pos, "E0203", "only a list can be indexed", None);
-                };
-                let (i, found) = self.expr(b, index, Some(&Ty::Int))?;
-                self.require(index.pos, &Ty::Int, &found)?;
+                let (key, ty, _) = self.indexed(pos, &ty)?;
+                let (i, found) = self.expr(b, index, Some(&key))?;
+                self.require(index.pos, &key, &found)?;
                 let dst = Self::register(b, pos, 1)?;
                 b.emit(Instr::Get {
                     dst,
                     obj,
                     step: Step::Index(i),
                 });
-                (dst, *inner)
+                (dst, ty)
             }
             ExprKind::Member(base, name) => {
                 // `State.loading` or `shapes.Color.red`
@@ -2141,7 +2261,7 @@ impl<'a> Tables<'a> {
             },
             ExprKind::Translatable(_) => return unsupported(pos, "translatable text `t\"...\"`"),
             ExprKind::Bytes(_) => return unsupported(pos, "`b\"...\"`"),
-            ExprKind::Map(_) => return unsupported(pos, "`Map`"),
+            ExprKind::Map(entries) => self.map_literal(b, pos, entries, expected)?,
             ExprKind::Tuple(_) => return unsupported(pos, "a tuple"),
             ExprKind::Try(inner) => self.try_expr(b, pos, inner)?,
             ExprKind::Range(..) => return unsupported(pos, "a range outside `for` and `match`"),
@@ -2643,7 +2763,24 @@ impl<'a> Tables<'a> {
                 });
                 Ok((0, Ty::Unit, None))
             }
-            Ty::List(_) if name == "len" => {
+            Ty::Map(key, _) if name == "remove" => {
+                if !statement {
+                    return error(pos, "E0208", "`remove` gives no value", None);
+                }
+                Self::require_mutable(b, base.pos, &place)?;
+                let [Arg { name: None, value }] = args else {
+                    return error(pos, "E0216", "`remove` takes one key", None);
+                };
+                let (r, found) = self.expr(b, value, Some(key))?;
+                self.require(value.pos, key, &found)?;
+                b.emit(Instr::Remove {
+                    root: place.root,
+                    path: place.path,
+                    key: r,
+                });
+                Ok((0, Ty::Unit, None))
+            }
+            Ty::List(_) | Ty::Map(..) if name == "len" => {
                 if !args.is_empty() {
                     return error(pos, "E0216", "`len` takes no values", None);
                 }
@@ -2701,6 +2838,7 @@ impl<'a> Tables<'a> {
                     ty: place.ty.clone(),
                     mutable: b.self_mutable,
                     weak: false,
+                    entry: false,
                 };
                 Self::require_mutable(b, base.pos, &own)?;
             }

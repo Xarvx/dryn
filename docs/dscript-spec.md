@@ -144,6 +144,7 @@ else:
 - `not x` negates a `Bool`. It binds looser than comparisons and tighter than `and`. **[Decided]** (record 0011)
 - A `choice` case with data is matched with `name(a, b):`. **[Decided]** (record 0011)
 - `items.len()` gives the number of elements of a list, as an `Int`. **[Decided]** (record 0012)
+- A `Map` reads `m[key]` as `V?`, and has `m[key] = value`, `m.remove(key)`, `m.len()` and `for key in m:` (keys in the order added). Keys are `Int`, `Text`, `Bool` or an `enum`; values cannot be optional. **[Decided]** (record 0015)
 - A `type` with exactly one field may be built without naming it: `FileError("missing")`. **[Decided]** (record 0013)
 - `print(value)` writes one line to the console. **[Decided]** (record 0011)
 - Escapes in text: `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}`. **[Decided]** (record 0011)

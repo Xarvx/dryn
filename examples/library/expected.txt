@@ -17,5 +17,8 @@ Ana returns Ficciones on time
 Ana: SPQR was not borrowed
 Luis takes Cosmos (365 pages)
 Cosmos is with Luis, who has 2 of 2
+novel: 2
+science: 1
+history: 1
 Fines: Ana 15, Luis 0
 Loans pending: 2

@@ -533,6 +533,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] The length of a list is `len()` (record 0012).
 - [x] A one-field type may omit the field name (record 0013).
 - [x] Cycle leaks are reported at run time (record 0014).
+- [x] `Map` operations: `m[key]` is `V?`, `remove`, `len`, ordered keys (record 0015).
 - [ ] Compile-time cycle analysis.
 - [x] DScript execution: bytecode and own VM.
 - [x] Typing: static with inference.

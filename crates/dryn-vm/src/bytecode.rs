@@ -39,7 +39,7 @@ pub enum BinOp {
 pub enum Step {
     /// A field of a record, by position.
     Field(u32),
-    /// An element of a list; the register holds the index.
+    /// An element of a list or an entry of a map; the register holds the index or key.
     Index(Reg),
 }
 
@@ -206,7 +206,32 @@ pub enum Instr {
         /// What to read.
         step: Step,
     },
-    /// `dst` = number of elements of `list`.
+    /// Builds a map from `count` pairs in consecutive registers: key, value, key, value.
+    NewMap {
+        /// Destination.
+        dst: Reg,
+        /// First key.
+        start: Reg,
+        /// Number of pairs.
+        count: u32,
+    },
+    /// `dst` = the list of keys of `map`, oldest first.
+    Keys {
+        /// Destination.
+        dst: Reg,
+        /// Map.
+        map: Reg,
+    },
+    /// Removes a key from a map inside a variable.
+    Remove {
+        /// Variable.
+        root: Reg,
+        /// Path to the map.
+        path: Vec<Step>,
+        /// Key.
+        key: Reg,
+    },
+    /// `dst` = number of elements of `list`, which may also be a map.
     Len {
         /// Destination.
         dst: Reg,

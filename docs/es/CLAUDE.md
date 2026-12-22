@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 86ffc4d4fbc8d1df -->
+<!-- source: CLAUDE.md | hash: 1dac7e269b865187 -->
 
 # Dryn
 

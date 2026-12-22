@@ -63,5 +63,17 @@ lend(desk, luis, "Cosmos", 24)
 if let holder = desk.borrower("Cosmos"):
     print("Cosmos is with {holder.name}, who has {holder.count()} of {catalog.LIMIT}")
 
+# How many books of each genre the library has.
+var by_genre: Map[Text, Int] = {}
+for book in desk.books:
+    let name = label(book.genre)
+    if let count = by_genre[name]:
+        by_genre[name] = count + 1
+    else:
+        by_genre[name] = 1
+for name in by_genre:
+    if let count = by_genre[name]:
+        print("{name}: {count}")
+
 print("Fines: {ana.name} {ana.fines}, {luis.name} {luis.fines}")
 print("Loans pending: {desk.pending()}")

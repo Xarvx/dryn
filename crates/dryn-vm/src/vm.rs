@@ -10,6 +10,7 @@ use std::rc::{Rc, Weak};
 use crate::value::Dead;
 use crate::verify::verify;
 use crate::{BinOp, Function, Instr, Items, Object, OnError, Program, Reg, Step, Value};
+use crate::{Dict, Key};
 
 /// Deepest chain of calls before the program stops.
 pub const MAX_CALL_DEPTH: usize = 10_000;
@@ -441,15 +442,41 @@ fn step(
         }
         Instr::Get { dst, obj, step } => {
             let at = place(frame, frame.get(*obj)?, *step)?;
-            let v = child(frame.get(*obj)?, at)?;
+            let v = child(frame.get(*obj)?, &at)?;
             frame.set(*dst, v)?;
         }
         Instr::Len { dst, list } => {
-            let Value::List(items) = frame.get(*list)? else {
+            let len = match frame.get(*list)? {
+                Value::List(items) => items.0.len(),
+                Value::Map(map) => map.len(),
+                _ => return Err(bad()),
+            };
+            let len = i64::try_from(len).map_err(|_| overflow())?;
+            frame.set(*dst, Value::Int(len))?;
+        }
+        Instr::NewMap { dst, start, count } => {
+            let mut map = Dict::default();
+            for [key, value] in frame.range(*start, count.saturating_mul(2))?.as_chunks().0 {
+                let key = Key::of(key).ok_or_else(bad)?;
+                *map.slot(&key) = value.clone();
+            }
+            frame.set(*dst, Value::Map(Rc::new(map)))?;
+        }
+        Instr::Keys { dst, map } => {
+            let Value::Map(map) = frame.get(*map)? else {
                 return Err(bad());
             };
-            let len = i64::try_from(items.0.len()).map_err(|_| overflow())?;
-            frame.set(*dst, Value::Int(len))?;
+            let keys = Value::List(Rc::new(Items(map.keys().collect())));
+            frame.set(*dst, keys)?;
+        }
+        Instr::Remove { root, path, key } => {
+            let key = Key::of(frame.get(*key)?).ok_or_else(bad)?;
+            drop(modify(frame, *root, path, |slot| {
+                let Value::Map(rc) = slot else {
+                    return Err(bad());
+                };
+                Ok(Rc::make_mut(rc).remove(&key).unwrap_or_default())
+            })?);
         }
         Instr::AtEnd { dst, list, index } => {
             let (Value::List(items), Value::Int(i)) = (frame.get(*list)?, frame.get(*index)?)
@@ -501,25 +528,34 @@ fn position(frame: &Frame, index: Reg, len: usize) -> Result<usize, Failure> {
         })
 }
 
-/// Position that `step` means inside `value`.
-fn place(frame: &Frame, value: &Value, step: Step) -> Result<usize, Failure> {
+/// Where a step leads inside a value.
+enum At {
+    Position(usize),
+    Key(Key),
+}
+
+/// What `step` means inside `value`.
+fn place(frame: &Frame, value: &Value, step: Step) -> Result<At, Failure> {
     match (value, step) {
-        (Value::List(items), Step::Index(r)) => position(frame, r, items.0.len()),
-        (Value::Record(_) | Value::Object(_), Step::Field(i)) => Ok(i as usize),
+        (Value::List(items), Step::Index(r)) => position(frame, r, items.0.len()).map(At::Position),
+        (Value::Map(_), Step::Index(r)) => Key::of(frame.get(r)?).map(At::Key).ok_or_else(bad),
+        (Value::Record(_) | Value::Object(_), Step::Field(i)) => Ok(At::Position(i as usize)),
         _ => Err(bad()),
     }
 }
 
-/// A copy of what is at `at`. A `weak` reference reads as the object, or `none`.
-fn child(value: &Value, at: usize) -> Result<Value, Failure> {
-    let found = match value {
-        Value::List(items) | Value::Record(items) => items.0.get(at).cloned(),
-        Value::Object(object) => object
+/// A copy of what is at `at`; `none` for a missing key. A `weak` reference reads as the
+/// object, or `none`.
+fn child(value: &Value, at: &At) -> Result<Value, Failure> {
+    let found = match (value, at) {
+        (Value::List(items) | Value::Record(items), At::Position(at)) => items.0.get(*at).cloned(),
+        (Value::Object(object), At::Position(at)) => object
             .fields
             .try_borrow()
             .map_err(|_| bad())?
-            .get(at)
+            .get(*at)
             .cloned(),
+        (Value::Map(map), At::Key(key)) => Some(map.get(key).cloned().unwrap_or_default()),
         _ => None,
     };
     Ok(match found.ok_or_else(bad)? {
@@ -528,12 +564,14 @@ fn child(value: &Value, at: usize) -> Result<Value, Failure> {
     })
 }
 
-fn descend<'v>(mut slot: &'v mut Value, path: &[usize]) -> Result<&'v mut Value, Failure> {
+/// The slot at the end of `path`, copying shared data on the way. A missing key is added.
+fn descend<'v>(mut slot: &'v mut Value, path: &[At]) -> Result<&'v mut Value, Failure> {
     for at in path {
-        slot = match slot {
-            Value::List(rc) | Value::Record(rc) => {
+        slot = match (slot, at) {
+            (Value::List(rc) | Value::Record(rc), At::Position(at)) => {
                 Rc::make_mut(rc).0.get_mut(*at).ok_or_else(bad)?
             }
+            (Value::Map(rc), At::Key(key)) => Rc::make_mut(rc).slot(key),
             _ => return Err(bad()),
         };
     }
@@ -557,15 +595,18 @@ fn modify(
             object = Some((Rc::clone(o), i));
         }
         let at = place(frame, &cursor, *step)?;
-        positions.push(at);
         if i + 1 < path.len() {
-            cursor = child(&cursor, at)?;
+            cursor = child(&cursor, &at)?;
         }
+        positions.push(at);
     }
     drop(cursor);
     if let Some((object, i)) = object {
         let mut fields = object.fields.try_borrow_mut().map_err(|_| bad())?;
-        let first = fields.get_mut(positions[i]).ok_or_else(bad)?;
+        let At::Position(field) = positions[i] else {
+            return Err(bad());
+        };
+        let first = fields.get_mut(field).ok_or_else(bad)?;
         change(descend(first, &positions[i + 1..])?)
     } else {
         let first = frame.regs.get_mut(root as usize).ok_or_else(bad)?;
@@ -589,7 +630,12 @@ fn show(
             let names = enum_id.and_then(|e| program.enums.get(e as usize));
             out.push_str(names.and_then(|n| n.get(*c as usize)).ok_or_else(bad)?);
         }
-        Value::Unit | Value::List(_) | Value::Record(_) | Value::Object(_) | Value::Weak(_) => {
+        Value::Unit
+        | Value::List(_)
+        | Value::Record(_)
+        | Value::Map(_)
+        | Value::Object(_)
+        | Value::Weak(_) => {
             return Err(bad());
         }
     }

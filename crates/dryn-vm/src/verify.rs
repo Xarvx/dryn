@@ -250,9 +250,21 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
             reg(*obj)?;
             step(s)
         }
-        Instr::Len { dst, list } => {
+        Instr::Len { dst, list } | Instr::Keys { dst, map: list } => {
             reg(*dst)?;
             reg(*list)
+        }
+        Instr::NewMap { dst, start, count } => {
+            reg(*dst)?;
+            span(
+                *start,
+                count.checked_mul(2).ok_or("registers out of range")?,
+            )
+        }
+        Instr::Remove { root, path, key } => {
+            reg(*root)?;
+            reg(*key)?;
+            path.iter().try_for_each(step)
         }
         Instr::AtEnd { dst, list, index } => {
             reg(*dst)?;

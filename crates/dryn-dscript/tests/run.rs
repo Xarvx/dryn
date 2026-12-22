@@ -134,7 +134,7 @@ fn defaults_must_be_constant() {
 
 #[test]
 fn unfinished_features_say_so() {
-    fails("let m = {\"a\": 1}\n", "E0200");
+    fails("let t = (1, 2)\n", "E0200");
 }
 
 #[test]
