@@ -26,7 +26,7 @@ impl Drop for Items {
 /// A value held in a register.
 #[derive(Debug, Clone, Default)]
 pub enum Value {
-    /// No value.
+    /// No value, and `none`.
     #[default]
     Unit,
     /// `Int`

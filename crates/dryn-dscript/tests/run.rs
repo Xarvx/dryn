@@ -136,9 +136,7 @@ fn defaults_must_be_constant() {
 fn unfinished_features_say_so() {
     for src in [
         "ref type A:\n    x = 1\n",
-        "choice C:\n    a(Int)\n",
         "let m = {\"a\": 1}\n",
-        "let a: Int? = none\n",
         "import ui\n",
     ] {
         fails(src, "E0200");
@@ -170,4 +168,86 @@ fn list_length() {
     );
     fails("let t = \"ab\"\nprint(t.len())\n", "E0203");
     fails("print([1].len(2))\n", "E0216");
+}
+
+#[test]
+fn choice() {
+    let shape = "choice Shape:\n    empty\n    circle(Float)\n    rect(Float, Float)\n";
+    prints(
+        &format!(
+            "{shape}fn area(s: Shape) -> Float:\n    match s:\n        empty: return 0.0\n        circle(r): return 3.0 * r * r\n        rect(w, h): return w * h\nprint(area(Shape.circle(2.0)))\nprint(area(Shape.rect(2.0, 5.0)))\nprint(area(Shape.empty))\nprint(Shape.circle(1.0) == Shape.circle(1.0))\n"
+        ),
+        "12.0|10.0|0.0|true",
+    );
+    fails(
+        &format!("{shape}match Shape.empty:\n    empty: print(1)\n"),
+        "E0214",
+    );
+    fails(
+        &format!("{shape}match Shape.empty:\n    circle: print(1)\n    _: print(2)\n"),
+        "E0216",
+    );
+    fails(&format!("{shape}let s = Shape.circle(1)\n"), "E0203");
+    fails(&format!("{shape}let s = Shape.rect(1.0)\n"), "E0216");
+    fails(&format!("{shape}print(Shape.empty)\n"), "E0217");
+}
+
+#[test]
+fn optionals() {
+    let find = "fn find(l: List[Int], x: Int) -> Int?:\n    for v in l:\n        if v == x: return v\n    return none\n";
+    prints(
+        &format!(
+            "{find}if let v = find([1, 2], 2):\n    print(v)\nif let v = find([1], 9):\n    print(v)\nelse:\n    print(\"no\")\nprint(find([1], 9) or 7)\nprint(find([3], 3) or 7)\nprint(find([], 1) or find([4], 4) or 0)\n"
+        ),
+        "2|no|7|3|4",
+    );
+    prints(
+        "var a: Text? = none\nlet b = a\na = \"x\"\nprint(\"{a or \"-\"}{b or \"-\"}\")\n",
+        "x-",
+    );
+    prints(
+        "type T:\n    pub n: Int? = none\nvar l: List[Int?] = [1, none]\nl.push(none)\nprint(\"{l.len()} {l[1] or 5} {T().n or 6} {T(n = 1) == T(n = 1)}\")\n",
+        "3 5 6 true",
+    );
+    fails(&format!("{find}let n = find([1], 1) + 1\n"), "E0223");
+    fails(&format!("{find}print(find([1], 1))\n"), "E0217");
+    fails("let a = none\n", "E0224");
+    fails("let a: Int = none\n", "E0203");
+    fails("if let v = 3:\n    print(v)\n", "E0203");
+}
+
+#[test]
+fn errors() {
+    let read = "type ReadError:\n    pub message: Text\nfn read(ok: Bool) -> Text fails ReadError:\n    if not ok:\n        fail ReadError(message = \"missing\")\n    return \"data\"\n";
+    prints(
+        &format!(
+            "{read}print(read(false) or \"none\")\nprint(read(true) or \"none\")\nprint(try read(true))\ntry:\n    print(read(true))\n    print(read(false))\n    print(\"not reached\")\ncatch e:\n    print(\"failed: {{e.message}}\")\n"
+        ),
+        "none|data|data|data|failed: missing",
+    );
+    // `try` passes the error up through several calls.
+    prints(
+        &format!(
+            "{read}fn a() -> Text fails ReadError:\n    return try read(false)\nfn b() -> Text fails ReadError:\n    let x = try a()\n    return x\ntry:\n    b()\ncatch e:\n    print(e.message)\n"
+        ),
+        "missing",
+    );
+    prints("try:\n    fail \"here\"\ncatch e:\n    print(e)\n", "here");
+    fails(&format!("{read}print(try read(false))\n"), "R0006");
+    fails(&format!("{read}read(true)\n"), "E0226");
+    fails(
+        &format!("{read}fn f() -> Text:\n    return try read(true)\n"),
+        "E0229",
+    );
+    fails(
+        &format!("{read}fn f() fails Text:\n    try read(true)\n"),
+        "E0229",
+    );
+    fails("fn f():\n    fail \"x\"\n", "E0229");
+    fails("try:\n    print(1)\ncatch e:\n    print(2)\n", "E0228");
+    fails("fn f(): print(1)\ntry f()\n", "E0228");
+    fails(
+        &format!("{read}try:\n    read(true)\n    fail 3\ncatch e:\n    print(1)\n"),
+        "E0203",
+    );
 }

@@ -6,7 +6,7 @@ use std::fmt;
 use std::io::Write;
 use std::rc::Rc;
 
-use crate::{BinOp, Function, Instr, Items, Program, Reg, Step, Value};
+use crate::{BinOp, Function, Instr, Items, OnError, Program, Reg, Step, Value};
 
 /// Deepest chain of calls before the program stops.
 pub const MAX_CALL_DEPTH: usize = 10_000;
@@ -48,6 +48,8 @@ struct Frame {
     regs: Vec<Value>,
     /// Register of the caller that receives the result.
     dst: Reg,
+    /// Where the caller continues if this function fails.
+    on_error: Option<OnError>,
 }
 
 impl Frame {
@@ -108,6 +110,7 @@ fn new_frame(f: &Function, index: usize, dst: Reg) -> Frame {
         pc: 0,
         regs: vec![Value::Unit; f.registers as usize],
         dst,
+        on_error: None,
     }
 }
 
@@ -168,6 +171,7 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
             dst,
             args,
             argc,
+            on_error,
         } => {
             if depth >= MAX_CALL_DEPTH {
                 return Err(("R0004", "too many nested calls".to_owned()));
@@ -179,6 +183,7 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
                 let v = frame.take(args.saturating_add(i))?;
                 next.set(i, v)?;
             }
+            next.on_error = *on_error;
             frames.push(next);
         }
         Instr::Return { src } => {
@@ -190,6 +195,26 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
             frames.pop();
             if let Some(caller) = frames.last_mut() {
                 caller.set(dst, value)?;
+            }
+        }
+        Instr::Fail { src } => {
+            let value = frame.take(*src)?;
+            let handler = frame.on_error.ok_or_else(bad)?;
+            frames.pop();
+            let caller = frames.last_mut().ok_or_else(bad)?;
+            caller.set(handler.reg, value)?;
+            caller.pc = handler.to;
+        }
+        Instr::Abort { message } => {
+            let text = match message.map(|r| frame.get(r)).transpose()? {
+                Some(Value::Text(t)) => format!("unhandled error: {t}"),
+                _ => "unhandled error".to_owned(),
+            };
+            return Err(("R0006", text));
+        }
+        Instr::JumpIfNone { cond, to } => {
+            if *frame.get(*cond)? == Value::Unit {
+                frame.pc = *to;
             }
         }
         Instr::Pack {

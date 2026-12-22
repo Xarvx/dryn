@@ -9,6 +9,6 @@ mod bytecode;
 mod value;
 mod vm;
 
-pub use bytecode::{BinOp, Function, Instr, Program, Reg, Step};
+pub use bytecode::{BinOp, Function, Instr, OnError, Program, Reg, Step};
 pub use value::{Items, Value};
 pub use vm::{MAX_CALL_DEPTH, RuntimeError, run};

@@ -1,0 +1,43 @@
+## Choices, optional values and errors.
+
+type ParseError:
+    pub message: Text
+
+choice Command:
+    add(Int)
+    reset
+    unknown(Text)
+
+fn parse(word: Text, value: Int) -> Command:
+    match word:
+        "add": return Command.add(value)
+        "reset": return Command.reset
+        _: return Command.unknown(word)
+
+fn apply(total: Int, command: Command) -> Int fails ParseError:
+    match command:
+        add(n): return total + n
+        reset: return 0
+        unknown(word): fail ParseError(message = "unknown command {word}")
+
+fn last(items: List[Int]) -> Int?:
+    if items.len() == 0: return none
+    return items[items.len() - 1]
+
+var total = 0
+var history: List[Int] = []
+
+for word in ["add", "add", "jump", "reset", "add"]:
+    try:
+        total = apply(total, parse(word, 5))
+        history.push(total)
+    catch e:
+        print("error: {e.message}")
+
+print("total: {total}")
+print("last: {last(history) or -1}")
+
+if let value = last([]):
+    print(value)
+else:
+    print("no values")

@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use dryn_vm::{BinOp as Op, Function as Code, Instr, Program, Reg, Step, Value};
+use dryn_vm::{BinOp as Op, Function as Code, Instr, OnError, Program, Reg, Step, Value};
 
 use crate::ast::{
     Arg, BinOp, Block, Branch, Condition, DeclKind, Expr, ExprKind, Function, MemberKind, Module,
@@ -17,6 +17,9 @@ use crate::ast::{
 use crate::error::Diagnostic;
 
 type Res<T> = Result<T, Diagnostic>;
+
+/// A call that can fail and still has no handler: its instruction and error type.
+type Pending = Option<(usize, Ty)>;
 
 /// Registers one function may use.
 const MAX_REGISTERS: u32 = 4096;
@@ -30,7 +33,9 @@ enum Ty {
     Text,
     List(Box<Ty>),
     Record(usize),
+    /// `enum` or `choice`; the table says which.
     Enum(usize),
+    Optional(Box<Ty>),
 }
 
 struct FieldInfo<'a> {
@@ -48,6 +53,9 @@ struct RecordInfo<'a> {
 struct EnumInfo<'a> {
     name: &'a str,
     cases: Vec<&'a str>,
+    /// Data types of each case; only a `choice` has any.
+    data: Vec<Vec<Ty>>,
+    with_data: bool,
 }
 
 struct ParamInfo<'a> {
@@ -59,6 +67,7 @@ struct ParamInfo<'a> {
 struct Signature<'a> {
     params: Vec<ParamInfo<'a>>,
     ret: Ty,
+    fails: Option<Ty>,
 }
 
 #[derive(Default)]
@@ -82,6 +91,16 @@ struct Local {
     mutable: bool,
 }
 
+/// An open `try:` block.
+struct TryBlock {
+    /// Register that receives the error.
+    reg: Reg,
+    /// Error type, fixed by the first thing that can fail.
+    ty: Option<Ty>,
+    /// Calls and jumps that must end at the `catch`.
+    patches: Vec<usize>,
+}
+
 struct Loop {
     breaks: Vec<usize>,
     continues: Vec<usize>,
@@ -97,6 +116,9 @@ struct Body {
     line: u32,
     ret: Ty,
     loops: Vec<Loop>,
+    fails: Option<Ty>,
+    top_level: bool,
+    tries: Vec<TryBlock>,
 }
 
 impl Body {
@@ -110,6 +132,9 @@ impl Body {
             line: 0,
             ret,
             loops: Vec::new(),
+            fails: None,
+            top_level: false,
+            tries: Vec::new(),
         }
     }
 
@@ -125,7 +150,14 @@ impl Body {
 
     fn patch(&mut self, at: usize, target: usize) {
         if let Some(
-            Instr::Jump { to } | Instr::JumpIfFalse { to, .. } | Instr::JumpIfTrue { to, .. },
+            Instr::Jump { to }
+            | Instr::JumpIfFalse { to, .. }
+            | Instr::JumpIfTrue { to, .. }
+            | Instr::JumpIfNone { to, .. }
+            | Instr::Call {
+                on_error: Some(OnError { to, .. }),
+                ..
+            },
         ) = self.code.get_mut(at)
         {
             *to = target;
@@ -186,6 +218,7 @@ pub fn compile(module: &Module) -> Res<Program> {
 
     let mut compiled = Vec::with_capacity(functions.len() + 1);
     let mut main = Body::new(Ty::Unit);
+    main.top_level = true;
     for stmt in &module.body {
         match &stmt.kind {
             StmtKind::Function(_) | StmtKind::Type { .. } | StmtKind::Enum { .. } => {}
@@ -215,9 +248,6 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
     for stmt in &module.body {
         let name = match &stmt.kind {
             StmtKind::Type { by_ref: true, .. } => return unsupported(stmt.pos, "`ref type`"),
-            StmtKind::Enum {
-                with_data: true, ..
-            } => return unsupported(stmt.pos, "`choice`"),
             StmtKind::Type { name, .. } => {
                 t.record_ids.insert(name, t.records.len());
                 t.records.push(RecordInfo {
@@ -226,7 +256,12 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
                 });
                 name
             }
-            StmtKind::Enum { name, variants, .. } => {
+            StmtKind::Enum {
+                name,
+                variants,
+                with_data,
+                ..
+            } => {
                 let mut cases: Vec<&str> = Vec::new();
                 for v in variants {
                     if cases.contains(&v.name.as_str()) {
@@ -235,7 +270,12 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
                     cases.push(&v.name);
                 }
                 t.enum_ids.insert(name, t.enums.len());
-                t.enums.push(EnumInfo { name, cases });
+                t.enums.push(EnumInfo {
+                    name,
+                    cases,
+                    data: Vec::new(),
+                    with_data: *with_data,
+                });
                 name
             }
             StmtKind::Function(f) => &f.name,
@@ -248,6 +288,19 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
                 format!("`{name}` is declared twice"),
                 None,
             );
+        }
+    }
+    for stmt in &module.body {
+        let StmtKind::Enum { name, variants, .. } = &stmt.kind else {
+            continue;
+        };
+        let mut data = Vec::with_capacity(variants.len());
+        for v in variants {
+            let types: Res<Vec<Ty>> = v.data.iter().map(|ty| t.resolve(ty, stmt.pos)).collect();
+            data.push(types?);
+        }
+        if let Some(id) = t.enum_ids.get(name.as_str()) {
+            t.enums[*id].data = data;
         }
     }
     for stmt in &module.body {
@@ -305,9 +358,11 @@ fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<(Pos
                 }
             }
             StmtKind::Function(f) => {
-                if f.fails.is_some() {
-                    return unsupported(stmt.pos, "`fails`");
-                }
+                let fails = f
+                    .fails
+                    .as_ref()
+                    .map(|ty| t.resolve(ty, stmt.pos))
+                    .transpose()?;
                 let mut params: Vec<ParamInfo<'a>> = Vec::new();
                 for p in &f.params {
                     let written = p.ty.as_ref().map(|ty| t.resolve(ty, p.pos)).transpose()?;
@@ -339,7 +394,7 @@ fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<(Pos
                 functions.push((stmt.pos, f));
                 // Function 0 is the top level.
                 t.function_ids.insert(&f.name, functions.len());
-                t.signatures.push(Signature { params, ret });
+                t.signatures.push(Signature { params, ret, fails });
             }
             _ => {}
         }
@@ -350,7 +405,8 @@ fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<(Pos
 /// Whether every path through the block ends in `return`.
 fn always_returns(block: &Block) -> bool {
     block.last().is_some_and(|s| match &s.kind {
-        StmtKind::Return(_) => true,
+        StmtKind::Return(_) | StmtKind::Fail(_) => true,
+        StmtKind::Try { body, handler, .. } => always_returns(body) && always_returns(handler),
         StmtKind::If {
             branches,
             otherwise: Some(otherwise),
@@ -373,6 +429,7 @@ impl<'a> Tables<'a> {
             Ty::List(inner) => format!("List[{}]", self.name_of(inner)),
             Ty::Record(i) => self.records[*i].name.to_owned(),
             Ty::Enum(i) => self.enums[*i].name.to_owned(),
+            Ty::Optional(inner) => format!("{}?", self.name_of(inner)),
         }
     }
 
@@ -390,7 +447,8 @@ impl<'a> Tables<'a> {
     }
 
     fn require(&self, pos: Pos, wanted: &Ty, found: &Ty) -> Res<()> {
-        if wanted == found {
+        // A `T` is also a valid `T?`.
+        if wanted == found || matches!(wanted, Ty::Optional(inner) if **inner == *found) {
             Ok(())
         } else {
             self.mismatch(pos, wanted, found)
@@ -398,14 +456,16 @@ impl<'a> Tables<'a> {
     }
 
     fn resolve(&self, ty: &Type, pos: Pos) -> Res<Ty> {
-        let Type::Named { name, args } = ty else {
-            return unsupported(
-                pos,
-                match ty {
-                    Type::Weak(_) => "`weak`",
-                    _ => "an optional type `T?`",
-                },
-            );
+        let (name, args) = match ty {
+            Type::Named { name, args } => (name, args),
+            Type::Weak(_) => return unsupported(pos, "`weak`"),
+            Type::Optional(inner) => {
+                let inner = self.resolve(inner, pos)?;
+                if matches!(inner, Ty::Optional(_)) {
+                    return error(pos, "E0204", "a type can only be optional once", None);
+                }
+                return Ok(Ty::Optional(Box::new(inner)));
+            }
         };
         let simple = match name.as_str() {
             "Int" => Some(Ty::Int),
@@ -454,6 +514,7 @@ impl<'a> Tables<'a> {
         let (_, ty) = self.constant_expr(&mut scratch, value, expected)?;
         if let Some(wanted) = expected {
             self.require(value.pos, wanted, &ty)?;
+            return Ok(wanted.clone());
         }
         Ok(ty)
     }
@@ -485,6 +546,7 @@ impl<'a> Tables<'a> {
         let id = self.function_ids[f.name.as_str()] - 1;
         let ret = self.signatures[id].ret.clone();
         let mut b = Body::new(ret.clone());
+        b.fails.clone_from(&self.signatures[id].fails);
         b.line = pos.line;
         let params: Vec<(&str, Ty)> = self.signatures[id]
             .params
@@ -525,7 +587,7 @@ impl<'a> Tables<'a> {
         let scope = b.scopes.pop().unwrap_or_default();
         let holds_data = scope
             .values()
-            .any(|l| matches!(l.ty, Ty::Text | Ty::List(_) | Ty::Record(_)));
+            .any(|l| !matches!(l.ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit));
         if holds_data {
             b.emit(Instr::Clear {
                 start: mark,
@@ -588,7 +650,7 @@ impl<'a> Tables<'a> {
                     name,
                     Local {
                         reg,
-                        ty: found,
+                        ty: wanted.unwrap_or(found),
                         mutable,
                     },
                 );
@@ -664,8 +726,13 @@ impl<'a> Tables<'a> {
                     None,
                 );
             }
-            StmtKind::Fail(_) => return unsupported(pos, "`fail`"),
-            StmtKind::Try { .. } => return unsupported(pos, "`try`"),
+            StmtKind::Fail(value) => self.fail(b, pos, value)?,
+            StmtKind::Try {
+                body,
+                name,
+                handler,
+                ..
+            } => self.try_stmt(b, pos, body, name, handler)?,
             StmtKind::Import { .. } | StmtKind::FromImport { .. } => {
                 return unsupported(pos, "`import`");
             }
@@ -699,14 +766,42 @@ impl<'a> Tables<'a> {
     ) -> Res<()> {
         let mut ends = Vec::new();
         for branch in branches {
-            let cond = match &branch.cond {
-                Condition::Expr(e) => e,
-                Condition::Let { value, .. } => return unsupported(value.pos, "`if let`"),
+            let skip = match &branch.cond {
+                Condition::Expr(cond) => {
+                    b.line = cond.pos.line;
+                    let c = self.boolean(b, cond)?;
+                    let skip = b.emit(Instr::JumpIfFalse { cond: c, to: 0 });
+                    self.scoped(b, &branch.body)?;
+                    skip
+                }
+                Condition::Let { name, value } => {
+                    b.line = value.pos.line;
+                    let mark = b.next;
+                    let reg = Self::register(b, value.pos, 1)?;
+                    let (src, ty) = self.expr(b, value, None)?;
+                    let Ty::Optional(inner) = ty else {
+                        return error(
+                            value.pos,
+                            "E0203",
+                            "`if let` needs an optional value `T?`",
+                            None,
+                        );
+                    };
+                    b.emit(Instr::Move { dst: reg, src });
+                    let skip = b.emit(Instr::JumpIfNone { cond: reg, to: 0 });
+                    b.scopes.push(HashMap::new());
+                    let local = Local {
+                        reg,
+                        ty: *inner,
+                        mutable: false,
+                    };
+                    Self::declare(b, value.pos, name, local)?;
+                    self.scoped(b, &branch.body)?;
+                    b.scopes.pop();
+                    b.next = mark;
+                    skip
+                }
             };
-            b.line = cond.pos.line;
-            let c = self.boolean(b, cond)?;
-            let skip = b.emit(Instr::JumpIfFalse { cond: c, to: 0 });
-            self.scoped(b, &branch.body)?;
             ends.push(b.emit(Instr::Jump { to: 0 }));
             let next = b.here();
             b.patch(skip, next);
@@ -851,6 +946,19 @@ impl<'a> Tables<'a> {
             src: r,
         });
         let test = Self::register(b, pos, 1)?;
+        // A `choice` is compared by its case, kept as the first element of the value.
+        let choice = matches!(ty, Ty::Enum(id) if self.enums[id].with_data);
+        let tag = if choice {
+            let tag = Self::register(b, pos, 1)?;
+            b.emit(Instr::Get {
+                dst: tag,
+                obj: subject,
+                step: Step::Field(0),
+            });
+            tag
+        } else {
+            subject
+        };
         let mut ends = Vec::new();
         let mut cases = HashSet::new();
         let mut booleans = HashSet::new();
@@ -861,6 +969,7 @@ impl<'a> Tables<'a> {
                 return error(pos, "E0212", "an arm after `_` never runs", None);
             }
             let mut skips = Vec::new();
+            let mut bound_names: Vec<(&str, Reg, Ty)> = Vec::new();
             let mark = b.next;
             match &arm.pattern {
                 Pattern::Wildcard => catch_all = true,
@@ -897,6 +1006,14 @@ impl<'a> Tables<'a> {
                                     None,
                                 );
                             };
+                            if self.enums[*id].data.get(c).is_some_and(|d| !d.is_empty()) {
+                                return error(
+                                    e.pos,
+                                    "E0216",
+                                    format!("`{n}` carries data"),
+                                    Some("name it: `case(value):`"),
+                                );
+                            }
                             if !cases.insert(c) {
                                 return error(e.pos, "E0212", "this case repeats", None);
                             }
@@ -924,15 +1041,66 @@ impl<'a> Tables<'a> {
                     b.emit(Instr::Bin {
                         op: Op::Eq,
                         dst: test,
-                        a: subject,
+                        a: tag,
                         b: wanted,
                     });
                     skips.push(b.emit(Instr::JumpIfFalse { cond: test, to: 0 }));
                 }
-                Pattern::Case { .. } => return unsupported(pos, "matching `choice` data"),
+                Pattern::Case { name, bindings } => {
+                    let Ty::Enum(id) = ty else {
+                        return error(pos, "E0213", "only a `choice` case carries data", None);
+                    };
+                    let Some(c) = self.enums[id].cases.iter().position(|c| c == name) else {
+                        return error(
+                            pos,
+                            "E0213",
+                            format!("`{}` has no case `{name}`", self.enums[id].name),
+                            None,
+                        );
+                    };
+                    let data = self.enums[id].data[c].clone();
+                    if data.len() != bindings.len() {
+                        return error(
+                            pos,
+                            "E0216",
+                            format!("`{name}` carries {} value(s)", data.len()),
+                            None,
+                        );
+                    }
+                    if !cases.insert(c) {
+                        return error(pos, "E0212", "this case repeats", None);
+                    }
+                    let wanted = self.constant(b, pos, Value::Case(count(c)))?;
+                    b.emit(Instr::Bin {
+                        op: Op::Eq,
+                        dst: test,
+                        a: tag,
+                        b: wanted,
+                    });
+                    skips.push(b.emit(Instr::JumpIfFalse { cond: test, to: 0 }));
+                    for (at, (binding, ty)) in (1..).zip(bindings.iter().zip(data)) {
+                        let dst = Self::register(b, pos, 1)?;
+                        b.emit(Instr::Get {
+                            dst,
+                            obj: subject,
+                            step: Step::Field(at),
+                        });
+                        bound_names.push((binding, dst, ty));
+                    }
+                }
             }
-            b.next = mark;
+            b.scopes.push(HashMap::new());
+            for (name, reg, ty) in bound_names {
+                let local = Local {
+                    reg,
+                    ty,
+                    mutable: false,
+                };
+                Self::declare(b, pos, name, local)?;
+            }
             self.scoped(b, &arm.body)?;
+            b.scopes.pop();
+            b.next = mark;
             ends.push(b.emit(Instr::Jump { to: 0 }));
             let next = b.here();
             for at in skips {
@@ -962,6 +1130,10 @@ impl<'a> Tables<'a> {
 
     /// An expression used as a statement: only calls make sense.
     fn effect(&mut self, b: &mut Body, e: &'a Expr) -> Res<()> {
+        if let ExprKind::Try(_) = e.kind {
+            self.expr(b, e, None)?;
+            return Ok(());
+        }
         let ExprKind::Call(callee, args) = &e.kind else {
             return error(e.pos, "E0215", "this value is not used", None);
         };
@@ -997,7 +1169,7 @@ impl<'a> Tables<'a> {
     fn printable(&self, pos: Pos, ty: &Ty) -> Res<Option<u32>> {
         match ty {
             Ty::Int | Ty::Float | Ty::Bool | Ty::Text => Ok(None),
-            Ty::Enum(i) => Ok(Some(count(*i))),
+            Ty::Enum(i) if !self.enums[*i].with_data => Ok(Some(count(*i))),
             _ => error(
                 pos,
                 "E0217",
@@ -1194,7 +1366,8 @@ impl<'a> Tables<'a> {
                 b.emit(Instr::Not { dst, src });
                 (dst, Ty::Bool)
             }
-            ExprKind::Binary(op @ (BinOp::And | BinOp::Or), left, right) => {
+            ExprKind::Binary(BinOp::Or, left, right) => self.or(b, pos, left, right)?,
+            ExprKind::Binary(op @ BinOp::And, left, right) => {
                 let dst = Self::register(b, pos, 1)?;
                 let l = self.boolean(b, left)?;
                 b.emit(Instr::Move { dst, src: l });
@@ -1282,6 +1455,9 @@ impl<'a> Tables<'a> {
                     let Some(c) = self.enums[id].cases.iter().position(|c| c == name) else {
                         return error(pos, "E0213", format!("`{n}` has no case `{name}`"), None);
                     };
+                    if self.enums[id].with_data {
+                        return Ok((self.choice(b, pos, id, c, &[])?, Ty::Enum(id)));
+                    }
                     return Ok((self.constant(b, pos, Value::Case(count(c)))?, Ty::Enum(id)));
                 }
                 let (obj, ty) = self.expr(b, base, None)?;
@@ -1294,14 +1470,31 @@ impl<'a> Tables<'a> {
                 });
                 (dst, ty)
             }
-            ExprKind::Call(callee, args) => self.call(b, pos, callee, args)?,
-            ExprKind::None => return unsupported(pos, "`none`"),
+            ExprKind::Call(callee, args) => {
+                let (dst, ty, pending) = self.call(b, pos, callee, args)?;
+                if let Some((at, error_type)) = pending {
+                    Self::route_to_catch(b, pos, at, &error_type)?;
+                }
+                (dst, ty)
+            }
+            ExprKind::None => match expected {
+                Some(ty @ Ty::Optional(_)) => (self.constant(b, pos, Value::Unit)?, ty.clone()),
+                Some(ty) => return self.mismatch(pos, ty, &Ty::Optional(Box::new(ty.clone()))),
+                None => {
+                    return error(
+                        pos,
+                        "E0224",
+                        "the type of this `none` is unknown",
+                        Some("write it: `var name: Text? = none`"),
+                    );
+                }
+            },
             ExprKind::SelfValue => return unsupported(pos, "`self`"),
             ExprKind::Translatable(_) => return unsupported(pos, "translatable text `t\"...\"`"),
             ExprKind::Bytes(_) => return unsupported(pos, "`b\"...\"`"),
             ExprKind::Map(_) => return unsupported(pos, "`Map`"),
             ExprKind::Tuple(_) => return unsupported(pos, "a tuple"),
-            ExprKind::Try(_) => return unsupported(pos, "`try`"),
+            ExprKind::Try(inner) => self.try_expr(b, pos, inner)?,
             ExprKind::Range(..) => return unsupported(pos, "a range outside `for` and `match`"),
             ExprKind::Lambda(..) => return unsupported(pos, "an anonymous function"),
         })
@@ -1346,11 +1539,23 @@ impl<'a> Tables<'a> {
         pos: Pos,
         callee: &'a Expr,
         args: &'a [Arg],
-    ) -> Res<(Reg, Ty)> {
+    ) -> Res<(Reg, Ty, Pending)> {
         if let ExprKind::Member(target, method) = &callee.kind
             && method == "len"
         {
-            return self.len(b, pos, target, args);
+            let (dst, ty) = self.len(b, pos, target, args)?;
+            return Ok((dst, ty, None));
+        }
+        // `Shape.circle(2.0)`
+        if let ExprKind::Member(base, case) = &callee.kind
+            && let ExprKind::Name(n) = &base.kind
+            && b.lookup(n).is_none()
+            && let Some(id) = self.enum_ids.get(n.as_str()).copied()
+        {
+            let Some(c) = self.enums[id].cases.iter().position(|c| c == case) else {
+                return error(pos, "E0213", format!("`{n}` has no case `{case}`"), None);
+            };
+            return Ok((self.choice(b, pos, id, c, args)?, Ty::Enum(id), None));
         }
         let ExprKind::Name(name) = &callee.kind else {
             return match &callee.kind {
@@ -1393,13 +1598,14 @@ impl<'a> Tables<'a> {
                 count: count(wanted.len()),
                 record: true,
             });
-            return Ok((dst, Ty::Record(id)));
+            return Ok((dst, Ty::Record(id), None));
         }
         let Some(index) = self.function_ids.get(name.as_str()).copied() else {
             return error(pos, "E0221", format!("unknown function `{name}`"), None);
         };
         let signature = &self.signatures[index - 1];
         let ret = signature.ret.clone();
+        let fails = signature.fails.clone();
         let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = signature
             .params
             .iter()
@@ -1408,13 +1614,292 @@ impl<'a> Tables<'a> {
         let start = self.arguments(b, pos, name, args, &wanted)?;
         let dst = Self::register(b, pos, 1)?;
         b.line = pos.line;
-        b.emit(Instr::Call {
+        let error_reg = if fails.is_some() {
+            Some(Self::register(b, pos, 1)?)
+        } else {
+            None
+        };
+        let at = b.emit(Instr::Call {
             func: count(index),
             dst,
             args: start,
             argc: count(wanted.len()),
+            on_error: error_reg.map(|reg| OnError { to: 0, reg }),
         });
-        Ok((dst, ret))
+        Ok((dst, ret, fails.map(|ty| (at, ty))))
+    }
+
+    /// Builds a `choice` value: its case followed by its data.
+    fn choice(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        id: usize,
+        case: usize,
+        args: &'a [Arg],
+    ) -> Res<Reg> {
+        let data = self.enums[id].data[case].clone();
+        let name = self.enums[id].cases[case];
+        if args.len() != data.len() || args.iter().any(|a| a.name.is_some()) {
+            return error(
+                pos,
+                "E0216",
+                format!("`{name}` takes {} value(s), without names", data.len()),
+                None,
+            );
+        }
+        let total = count(data.len() + 1);
+        let start = Self::register(b, pos, total)?;
+        let tag = self.constant(b, pos, Value::Case(count(case)))?;
+        b.emit(Instr::Move {
+            dst: start,
+            src: tag,
+        });
+        for (slot, (arg, ty)) in (start + 1..).zip(args.iter().zip(&data)) {
+            let (r, found) = self.expr(b, &arg.value, Some(ty))?;
+            self.require(arg.value.pos, ty, &found)?;
+            b.emit(Instr::Move { dst: slot, src: r });
+        }
+        let dst = Self::register(b, pos, 1)?;
+        b.emit(Instr::Pack {
+            dst,
+            start,
+            count: total,
+            record: true,
+        });
+        Ok(dst)
+    }
+
+    /// Sends the failure of the call at `at` to the enclosing `try:` block.
+    fn route_to_catch(b: &mut Body, pos: Pos, at: usize, error_type: &Ty) -> Res<()> {
+        let Some(block) = b.tries.last_mut() else {
+            return error(
+                pos,
+                "E0226",
+                "this call can fail and nothing handles it",
+                Some("write `try` before it, add `or value`, or put it in a `try:` block"),
+            );
+        };
+        if block.ty.get_or_insert_with(|| error_type.clone()) != error_type {
+            return error(
+                pos,
+                "E0227",
+                "one `try:` block cannot catch two error types",
+                Some("use two blocks"),
+            );
+        }
+        block.patches.push(at);
+        let reg = block.reg;
+        if let Some(Instr::Call {
+            on_error: Some(on_error),
+            ..
+        }) = b.code.get_mut(at)
+        {
+            on_error.reg = reg;
+        }
+        Ok(())
+    }
+
+    /// Register that receives the error of the call at `at`.
+    fn error_register(b: &Body, at: usize) -> Reg {
+        match b.code.get(at) {
+            Some(Instr::Call {
+                on_error: Some(on_error),
+                ..
+            }) => on_error.reg,
+            _ => 0,
+        }
+    }
+
+    /// `try call(...)`
+    fn try_expr(&mut self, b: &mut Body, pos: Pos, inner: &'a Expr) -> Res<(Reg, Ty)> {
+        let ExprKind::Call(callee, args) = &inner.kind else {
+            return error(pos, "E0228", "`try` goes before a call that can fail", None);
+        };
+        let (dst, ty, pending) = self.call(b, inner.pos, callee, args)?;
+        let Some((at, error_type)) = pending else {
+            return error(pos, "E0228", "this call cannot fail", Some("remove `try`"));
+        };
+        if !b.tries.is_empty() {
+            Self::route_to_catch(b, pos, at, &error_type)?;
+            return Ok((dst, ty));
+        }
+        let skip = b.emit(Instr::Jump { to: 0 });
+        let handler = b.here();
+        b.patch(at, handler);
+        let reg = Self::error_register(b, at);
+        if b.top_level {
+            let message = self.message_of(b, pos, reg, &error_type)?;
+            b.emit(Instr::Abort { message });
+        } else if b.fails.as_ref() == Some(&error_type) {
+            b.emit(Instr::Fail { src: reg });
+        } else {
+            return error(
+                pos,
+                "E0229",
+                format!(
+                    "this function must declare `fails {}`",
+                    self.name_of(&error_type)
+                ),
+                Some("add it, or handle the error here"),
+            );
+        }
+        let end = b.here();
+        b.patch(skip, end);
+        Ok((dst, ty))
+    }
+
+    /// Reads the public `message` of an error, if it has one, to report it.
+    fn message_of(&self, b: &mut Body, pos: Pos, reg: Reg, ty: &Ty) -> Res<Option<Reg>> {
+        if *ty == Ty::Text {
+            return Ok(Some(reg));
+        }
+        let Ty::Record(id) = ty else {
+            return Ok(None);
+        };
+        let found = self.records[*id]
+            .fields
+            .iter()
+            .position(|f| f.name == "message" && f.public && f.ty == Ty::Text);
+        let Some(i) = found else {
+            return Ok(None);
+        };
+        let dst = Self::register(b, pos, 1)?;
+        b.emit(Instr::Get {
+            dst,
+            obj: reg,
+            step: Step::Field(count(i)),
+        });
+        Ok(Some(dst))
+    }
+
+    /// `left or right`: boolean, or a default for `T?` and for a call that can fail.
+    fn or(&mut self, b: &mut Body, pos: Pos, left: &'a Expr, right: &'a Expr) -> Res<(Reg, Ty)> {
+        let dst = Self::register(b, pos, 1)?;
+        let (src, ty, pending) = if let ExprKind::Call(callee, args) = &left.kind {
+            self.call(b, left.pos, callee, args)?
+        } else {
+            let (r, ty) = self.expr(b, left, None)?;
+            (r, ty, None)
+        };
+        let (result, skip) = if let Some((at, _)) = pending {
+            if ty == Ty::Unit {
+                return error(pos, "E0208", "this gives no value", None);
+            }
+            b.emit(Instr::Move { dst, src });
+            let skip = b.emit(Instr::Jump { to: 0 });
+            let handler = b.here();
+            b.patch(at, handler);
+            (ty, skip)
+        } else {
+            b.emit(Instr::Move { dst, src });
+            match ty {
+                Ty::Bool => (Ty::Bool, b.emit(Instr::JumpIfTrue { cond: dst, to: 0 })),
+                Ty::Optional(inner) => {
+                    let test = b.emit(Instr::JumpIfNone { cond: dst, to: 0 });
+                    let skip = b.emit(Instr::Jump { to: 0 });
+                    let fallback = b.here();
+                    b.patch(test, fallback);
+                    (*inner, skip)
+                }
+                _ => {
+                    return error(
+                        pos,
+                        "E0203",
+                        "`or` needs a `Bool`, an optional value or a call that can fail",
+                        None,
+                    );
+                }
+            }
+        };
+        let (r, found) = self.expr(b, right, Some(&result))?;
+        // `a or b` with an optional `b` stays optional.
+        let result = match &found {
+            Ty::Optional(inner) if **inner == result => found.clone(),
+            _ => {
+                self.require(right.pos, &result, &found)?;
+                result
+            }
+        };
+        b.emit(Instr::Move { dst, src: r });
+        let end = b.here();
+        b.patch(skip, end);
+        Ok((dst, result))
+    }
+
+    fn fail(&mut self, b: &mut Body, pos: Pos, value: &'a Expr) -> Res<()> {
+        let wanted = match b.tries.last() {
+            Some(block) => block.ty.clone(),
+            None => b.fails.clone(),
+        };
+        if b.tries.is_empty() && wanted.is_none() {
+            return error(
+                pos,
+                "E0229",
+                "`fail` needs a function with `fails Type`, or a `try:` block",
+                None,
+            );
+        }
+        let (src, found) = self.expr(b, value, wanted.as_ref())?;
+        if let Some(wanted) = &wanted {
+            self.require(value.pos, wanted, &found)?;
+        }
+        if let Some(block) = b.tries.last_mut() {
+            block.ty.get_or_insert(found);
+            let dst = block.reg;
+            b.emit(Instr::Move { dst, src });
+            let jump = b.emit(Instr::Jump { to: 0 });
+            if let Some(block) = b.tries.last_mut() {
+                block.patches.push(jump);
+            }
+        } else {
+            b.emit(Instr::Fail { src });
+        }
+        Ok(())
+    }
+
+    fn try_stmt(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        body: &'a Block,
+        name: &str,
+        handler: &'a Block,
+    ) -> Res<()> {
+        let mark = b.next;
+        let reg = Self::register(b, pos, 1)?;
+        b.tries.push(TryBlock {
+            reg,
+            ty: None,
+            patches: Vec::new(),
+        });
+        self.scoped(b, body)?;
+        let Some(TryBlock {
+            ty: Some(ty),
+            patches,
+            ..
+        }) = b.tries.pop()
+        else {
+            return error(pos, "E0228", "nothing in this `try:` block can fail", None);
+        };
+        let skip = b.emit(Instr::Jump { to: 0 });
+        let start = b.here();
+        for at in patches {
+            b.patch(at, start);
+        }
+        b.scopes.push(HashMap::new());
+        let local = Local {
+            reg,
+            ty,
+            mutable: false,
+        };
+        Self::declare(b, pos, name, local)?;
+        self.scoped(b, handler)?;
+        b.scopes.pop();
+        let end = b.here();
+        b.patch(skip, end);
+        b.next = mark;
+        Ok(())
     }
 
     /// `list.len()`

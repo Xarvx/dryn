@@ -6,13 +6,13 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 103 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 106 tests pass.
 
-`dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum` and `type` (fields only).
+`dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` (fields only), optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
 
 ## Not done
 
-`ref type`, `weak`, `choice`, `T?` and `none`, `try`/`fail`, `Map`, methods, anonymous functions, `import`, the bytecode verifier, `dryn new` and `dryn fmt`. Using one gives an error that says it is not supported.
+`ref type`, `weak`, `Map`, methods, anonymous functions, `import`, the bytecode verifier, `dryn new` and `dryn fmt`. Using one gives an error that says it is not supported.
 
 ## Limits of this version
 
@@ -30,4 +30,13 @@ Date: 2026-12-22. Status: **in progress.**
 | `+` with `Text` | Not allowed; use `"{a}{b}"` |
 | `for` over a list | Walks the list as it was when the loop began |
 | Printing a list or a `type` | Not allowed yet |
+| Building a `choice` value | `Shape.circle(2.0)`, `Shape.empty` |
+| Error types | Any type, built with named fields: `fail FileError(message = "x")` |
+| A failing call that nothing handles | Compile error |
+| `try` at the top level | The program stops with `unhandled error: <message>` |
+| One `try:` block | Catches a single error type |
 | Features of later milestones | `component`, `async` and the like give error `E0103` |
+
+## Questions for Xarvox
+
+The specification writes `fail FileError("missing")`, without a field name, but every other type is built with named fields. Should a type with a single field accept it without the name?

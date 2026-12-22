@@ -43,6 +43,15 @@ pub enum Step {
     Index(Reg),
 }
 
+/// Where a failed call continues in the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnError {
+    /// Instruction index.
+    pub to: usize,
+    /// Register that receives the error.
+    pub reg: Reg,
+}
+
 /// One instruction.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Instr {
@@ -121,6 +130,25 @@ pub enum Instr {
         args: Reg,
         /// Argument count.
         argc: u32,
+        /// Where to go if the function fails.
+        on_error: Option<OnError>,
+    },
+    /// Leaves the function with an error.
+    Fail {
+        /// Error value.
+        src: Reg,
+    },
+    /// Stops the program because nothing handled an error.
+    Abort {
+        /// Register with the error message, if it has one.
+        message: Option<Reg>,
+    },
+    /// Continues at `to` when `cond` is `none`.
+    JumpIfNone {
+        /// Tested register.
+        cond: Reg,
+        /// Instruction index.
+        to: usize,
     },
     /// Leaves the function. `None` returns nothing.
     Return {
