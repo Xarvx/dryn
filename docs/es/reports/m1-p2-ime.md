@@ -1,10 +1,10 @@
-<!-- source: docs/reports/m1-p2-ime.md | hash: 894d74c635ccdda0 -->
+<!-- source: docs/reports/m1-p2-ime.md | hash: ecdebe184b3233fb -->
 
 # Informe M1: P2, campo de texto con IME (superado en parte)
 
 Estado: **probado a mano: la composición y la conversión a kanji pasan; el movimiento del cursor bidireccional falla.** Código: `prototypes/p2-ime/` (desechable).
 Crates: `cosmic-text` 0.19.0 (shaping, diseño bidireccional, emoji en color), `winit` 0.30.13 (ventana, eventos de IME),
-`softbuffer` 0.4.8, `unicode-segmentation`. Todas las licencias están en la lista permitida (confirmar con `cargo deny` antes de cerrar).
+`softbuffer` 0.4.8, `unicode-segmentation`. Todas las licencias están en la lista permitida (`cargo deny` ok).
 
 ## Qué es el prototipo
 

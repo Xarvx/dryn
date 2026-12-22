@@ -2,7 +2,7 @@
 
 Status: **tested by hand: composition and kanji conversion pass; bidirectional cursor movement fails.** Code: `prototypes/p2-ime/` (disposable).
 Crates: `cosmic-text` 0.19.0 (shaping, bidirectional layout, color emoji), `winit` 0.30.13 (window, IME events),
-`softbuffer` 0.4.8, `unicode-segmentation`. All licenses are on the allowed list (to confirm with `cargo deny` before closing).
+`softbuffer` 0.4.8, `unicode-segmentation`. All licenses are on the allowed list (`cargo deny` ok).
 
 ## What the prototype is
 
