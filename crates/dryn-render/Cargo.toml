@@ -9,6 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+dryn-core = { path = "../dryn-core", version = "0.0.0" }
 bytemuck = { version = "1.25", features = ["derive"] }
 pollster = "1.0"
 thiserror = "2.0"

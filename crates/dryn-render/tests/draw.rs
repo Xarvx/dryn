@@ -5,20 +5,37 @@
 // Tests fail by panicking.
 #![allow(clippy::unwrap_used)]
 
-use dryn_render::{Color, DrawList, RoundRect, cpu, gpu};
+use std::sync::Arc;
+
+use dryn_core::GlyphImage;
+use dryn_render::{Color, DrawList, Glyph, Item, RoundRect, cpu, gpu};
 
 fn scene() -> DrawList {
-    let rect = |x, y, width, height, radius, color| RoundRect {
-        x,
-        y,
-        width,
-        height,
-        radius,
-        color,
+    let rect = |x, y, width, height, radius, color| {
+        Item::Rect(RoundRect {
+            x,
+            y,
+            width,
+            height,
+            radius,
+            color,
+        })
+    };
+    // A 4 x 3 block: full coverage but for one half-covered pixel.
+    let mut coverage = vec![255; 12];
+    coverage[11] = 128;
+    let image = Arc::new(GlyphImage::new(4, 3, coverage).unwrap());
+    let glyph = |x, y| {
+        Item::Glyph(Glyph {
+            x,
+            y,
+            image: Arc::clone(&image),
+            color: Color::rgb(0, 0, 0),
+        })
     };
     DrawList {
         background: Color::rgb(245, 245, 247),
-        rects: vec![
+        items: vec![
             rect(10.0, 10.0, 140.0, 80.0, 16.0, Color::rgb(37, 99, 235)),
             rect(
                 60.0,
@@ -36,6 +53,10 @@ fn scene() -> DrawList {
             // Not drawn.
             rect(0.0, 0.0, -5.0, 10.0, 0.0, Color::rgb(0, 0, 0)),
             rect(f32::NAN, 0.0, 5.0, 10.0, 0.0, Color::rgb(0, 0, 0)),
+            glyph(20, 20),
+            // Partly and fully outside the image.
+            glyph(-2, 100),
+            glyph(5000, -5000),
         ],
     }
 }
@@ -53,6 +74,12 @@ fn cpu_draws_shapes_and_is_repeatable() {
     assert_eq!(pixel(&image, 30, 30), [37, 99, 235, 255]);
     // The rounded corner leaves the background showing.
     assert_eq!(pixel(&image, 11, 11), [245, 245, 247, 255]);
+    // Glyphs paint over what came before, at exact pixels.
+    assert_eq!(pixel(&image, 20, 20), [0, 0, 0, 255]);
+    assert_eq!(pixel(&image, 19, 20), [37, 99, 235, 255]);
+    let [r, g, b, _] = pixel(&image, 23, 22);
+    assert!(r.abs_diff(18) <= 1 && g.abs_diff(49) <= 1 && b.abs_diff(117) <= 1);
+    assert_eq!(pixel(&image, 0, 100), [0, 0, 0, 255]);
     // Translucent red over blue.
     let [r, _, b, a] = pixel(&image, 90, 70);
     assert!(r > 100 && b > 100 && a == 255, "{r} {b} {a}");
@@ -77,6 +104,14 @@ fn gpu_matches_cpu() {
         .map(|(a, b)| a.abs_diff(*b))
         .collect();
     // Only the soft edges may differ (P1 measured 35 of 255 at most).
+    // Glyph pixels are placed exactly, so they match to within rounding.
+    for (x, y) in [(20, 20), (23, 22), (19, 20), (0, 100), (2, 100)] {
+        let (a, b) = (pixel(&accelerated, x, y), pixel(&reference, x, y));
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| a.abs_diff(*b) <= 2),
+            "{a:?} {b:?}"
+        );
+    }
     let large = differences.iter().filter(|d| **d > 8).count();
     assert!(
         differences.iter().all(|d| *d <= 48) && large * 100 < differences.len(),

@@ -5,6 +5,7 @@ Date: 2026-12-22. Status: **in progress.**
 ## Done
 
 - `dryn-render`: draw list of rounded rectangles, GPU backend (`wgpu`) and CPU backend (`tiny-skia`). Tests compare both.
+- `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
 ```powershell
@@ -27,10 +28,12 @@ Time to draw 100 rectangles on the CPU, without showing them: 1.4 ms at 480 x 32
 
 Program size with both backends: 7.4 MB.
 
+With text (a title, a number and two labels), one run of each: GPU with Direct3D 12 140 MB (116 private), CPU 18 MB (7 private). Program size: 10.1 MB of the 15 MB goal.
+
 ## Problem: memory
 
-`docs/render-spec.md` asks for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. **[Open]** The project owner has to choose.
+`docs/render-spec.md` asks for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. **[Open]** The project owner postponed the choice until the Counter app exists.
 
 ## Not done
 
-Text, layout, widgets, events, focus, semantic tree and the `component` syntax. The fallback when the GPU fails **while running** is written but has not been exercised.
+Layout, widgets, events, focus, semantic tree and the `component` syntax. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, color emoji are not drawn, and there is no text editing or IME yet. `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.

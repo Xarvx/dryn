@@ -5,7 +5,8 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
-use crate::{Color, DrawList, RenderError};
+use crate::atlas::Atlas;
+use crate::{Color, DrawList, Glyph, Item, RenderError, RoundRect};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -13,13 +14,132 @@ struct Instance {
     rect: [f32; 4],
     color: [f32; 4],
     radius: f32,
+    is_glyph: f32,
+    texel: [f32; 2],
 }
 
-const ATTRIBUTES: [wgpu::VertexAttribute; 3] =
-    wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32];
+const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
+    0 => Float32x4, 1 => Float32x4, 2 => Float32, 3 => Float32, 4 => Float32x2
+];
+
+/// First and largest sides of the glyph texture.
+const ATLAS_SIZE: u32 = 512;
+const MAX_ATLAS_SIZE: u32 = 4096;
 
 fn channel(v: u8) -> f32 {
     f32::from(v) / 255.0
+}
+
+fn color(c: Color) -> [f32; 4] {
+    [channel(c.r), channel(c.g), channel(c.b), channel(c.a)]
+}
+
+fn rect_instance(r: &RoundRect) -> Instance {
+    Instance {
+        rect: [r.x, r.y, r.width, r.height],
+        color: color(r.color),
+        radius: r.limited_radius(),
+        is_glyph: 0.0,
+        texel: [0.0; 2],
+    }
+}
+
+#[allow(clippy::cast_precision_loss)] // Pixel positions are far below 2^24.
+fn glyph_instance(glyph: &Glyph, (x, y): (u32, u32)) -> Instance {
+    Instance {
+        rect: [
+            glyph.x as f32,
+            glyph.y as f32,
+            glyph.image.width() as f32,
+            glyph.image.height() as f32,
+        ],
+        color: color(glyph.color),
+        radius: 0.0,
+        is_glyph: 1.0,
+        texel: [x as f32, y as f32],
+    }
+}
+
+/// The texture that holds glyph images and the bindings that point at it.
+struct Glyphs {
+    atlas: Atlas,
+    texture: wgpu::Texture,
+    bindings: wgpu::BindGroup,
+}
+
+impl Glyphs {
+    fn new(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        screen: &wgpu::Buffer,
+        size: u32,
+    ) -> Self {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("glyphs"),
+            size: wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+            texture_binding_view_dimension: None,
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: screen.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+            ],
+        });
+        Self {
+            atlas: Atlas::new(size),
+            texture,
+            bindings,
+        }
+    }
+
+    /// Where a glyph is in the texture, uploading it if new. `None` when it is full.
+    fn place(&mut self, queue: &wgpu::Queue, glyph: &Glyph) -> Option<(u32, u32)> {
+        let image = &glyph.image;
+        if let Some(place) = self.atlas.find(image.id()) {
+            return Some(place);
+        }
+        let (width, height) = (image.width(), image.height());
+        let (x, y) = self.atlas.add(image.id(), width, height)?;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d { x, y, z: 0 },
+                aspect: wgpu::TextureAspect::All,
+            },
+            image.coverage(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        Some((x, y))
+    }
 }
 
 fn gpu_error(e: impl std::fmt::Display) -> RenderError {
@@ -47,7 +167,8 @@ struct Painter {
     queue: wgpu::Queue,
     pipeline: wgpu::RenderPipeline,
     screen: wgpu::Buffer,
-    bindings: wgpu::BindGroup,
+    layout: wgpu::BindGroupLayout,
+    glyphs: Glyphs,
     name: String,
 }
 
@@ -80,25 +201,30 @@ impl Painter {
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+            ],
         });
-        let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: screen.as_entire_binding(),
-            }],
-        });
+        let glyphs = Glyphs::new(&device, &layout, &screen, ATLAS_SIZE);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
@@ -143,14 +269,43 @@ impl Painter {
             queue,
             pipeline,
             screen,
-            bindings,
+            layout,
+            glyphs,
             name: format!("{} ({:?})", info.name, info.backend),
         };
         Ok((painter, adapter, format))
     }
 
+    /// The quads to draw. The glyph texture is emptied, and then grown, if the frame does not
+    /// fit in it.
+    fn instances(&mut self, list: &DrawList) -> Vec<Instance> {
+        let mut emptied = false;
+        loop {
+            let mut instances = Vec::with_capacity(list.items.len());
+            let mut full = false;
+            for item in &list.items {
+                match item {
+                    Item::Rect(r) if r.visible() => instances.push(rect_instance(r)),
+                    Item::Rect(_) => {}
+                    Item::Glyph(glyph) => match self.glyphs.place(&self.queue, glyph) {
+                        Some(place) => instances.push(glyph_instance(glyph, place)),
+                        None => full = true,
+                    },
+                }
+            }
+            let size = self.glyphs.atlas.size();
+            // At the largest size, glyphs that still do not fit are left out.
+            if !full || (emptied && size >= MAX_ATLAS_SIZE) {
+                return instances;
+            }
+            let next = if emptied { size * 2 } else { size };
+            emptied = true;
+            self.glyphs = Glyphs::new(&self.device, &self.layout, &self.screen, next);
+        }
+    }
+
     fn encode(
-        &self,
+        &mut self,
         list: &DrawList,
         target: &wgpu::TextureView,
         width: u32,
@@ -160,21 +315,7 @@ impl Painter {
         let size = [width as f32, height as f32, 0.0, 0.0];
         self.queue
             .write_buffer(&self.screen, 0, bytemuck::cast_slice(&size));
-        let instances: Vec<Instance> = list
-            .rects
-            .iter()
-            .filter(|r| r.visible())
-            .map(|r| Instance {
-                rect: [r.x, r.y, r.width, r.height],
-                color: [
-                    channel(r.color.r),
-                    channel(r.color.g),
-                    channel(r.color.b),
-                    channel(r.color.a),
-                ],
-                radius: r.limited_radius(),
-            })
-            .collect();
+        let instances = self.instances(list);
         let buffer = (!instances.is_empty()).then(|| {
             self.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -213,7 +354,7 @@ impl Painter {
             });
             if let Some(buffer) = &buffer {
                 pass.set_pipeline(&self.pipeline);
-                pass.set_bind_group(0, &self.bindings, &[]);
+                pass.set_bind_group(0, &self.glyphs.bindings, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..6, 0..u32::try_from(instances.len()).unwrap_or(u32::MAX));
             }
@@ -321,7 +462,7 @@ pub fn render_to_image(list: &DrawList, width: u32, height: u32) -> Result<Vec<u
     if width == 0 || height == 0 || width > 8192 || height > 8192 {
         return Err(RenderError::Size(width, height));
     }
-    let (painter, _, format) =
+    let (mut painter, _, format) =
         Painter::new(&instance(), None, |_| Some(wgpu::TextureFormat::Rgba8Unorm))?;
     let size = wgpu::Extent3d {
         width,

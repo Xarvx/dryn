@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 72fa0f10fe667feb -->
+<!-- source: docs/reports/m3-progress.md | hash: 6a6e10241c67f5af -->
 
 # Avance de M3
 
@@ -7,6 +7,7 @@ Fecha: 2026-12-22. Estado: **en curso.**
 ## Hecho
 
 - `dryn-render`: lista de dibujo de rectángulos redondeados, con GPU (`wgpu`) y con CPU (`tiny-skia`). Las pruebas comparan ambos.
+- `dryn-text`: da forma, parte líneas y mide texto con la Noto Sans incluida (OFL, con la licencia junto a la fuente). Los dos modos dibujan las letras; la GPU las guarda en una textura.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
 ```powershell
@@ -29,10 +30,12 @@ Tiempo en dibujar 100 rectángulos con la CPU, sin mostrarlos: 1,4 ms a 480 x 32
 
 Tamaño del programa con los dos modos: 7,4 MB.
 
+Con texto (un título, un número y dos etiquetas), una ejecución de cada uno: GPU con Direct3D 12 140 MB (116 privada), CPU 18 MB (7 privada). Tamaño del programa: 10,1 MB de los 15 MB previstos.
+
 ## Problema: memoria
 
-`docs/render-spec.md` pide menos de **40 MB** para una app vacía de escritorio. Con la GPU es unas tres veces más. Con la CPU sobra margen. **[Abierto]** Tiene que elegir el dueño del proyecto.
+`docs/render-spec.md` pide menos de **40 MB** para una app vacía de escritorio. Con la GPU es unas tres veces más. Con la CPU sobra margen. **[Abierto]** El dueño del proyecto dejó la elección para cuando exista la app Contador.
 
 ## Sin hacer
 
-Texto, layout, widgets, eventos, foco, árbol semántico y la sintaxis `component`. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.
+Layout, widgets, eventos, foco, árbol semántico y la sintaxis `component`. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, los emoji en color no se dibujan y todavía no hay edición de texto ni IME. `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.

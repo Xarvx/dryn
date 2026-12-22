@@ -3,10 +3,15 @@
 //! Own renderer: display list, GPU and CPU backends.
 //!
 //! The same [`DrawList`] can be drawn by [`cpu::render`] or by [`gpu::Gpu`]. This version draws
-//! filled rounded rectangles only; text arrives with `dryn-text`.
+//! filled rounded rectangles and glyphs shaped by `dryn-text`.
 
+mod atlas;
 pub mod cpu;
 pub mod gpu;
+
+use std::sync::Arc;
+
+use dryn_core::GlyphImage;
 
 /// A color, not premultiplied by its alpha.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,13 +69,35 @@ impl RoundRect {
     }
 }
 
+/// One glyph picture painted in a color, with its top left corner at a whole pixel.
+#[derive(Debug, Clone)]
+pub struct Glyph {
+    /// Left pixel.
+    pub x: i32,
+    /// Top pixel.
+    pub y: i32,
+    /// Its picture.
+    pub image: Arc<GlyphImage>,
+    /// Text color.
+    pub color: Color,
+}
+
+/// Something to draw.
+#[derive(Debug, Clone)]
+pub enum Item {
+    /// A rounded rectangle.
+    Rect(RoundRect),
+    /// A glyph.
+    Glyph(Glyph),
+}
+
 /// What to draw in one frame. It does not change once handed to a backend.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct DrawList {
     /// Color behind everything.
     pub background: Color,
-    /// Drawn in order.
-    pub rects: Vec<RoundRect>,
+    /// Drawn in order, later ones on top.
+    pub items: Vec<Item>,
 }
 
 /// Why something could not be drawn.

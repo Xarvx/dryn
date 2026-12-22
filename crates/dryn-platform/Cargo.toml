@@ -14,5 +14,9 @@ softbuffer = "0.4"
 thiserror = "2.0"
 winit = "0.30"
 
+[dev-dependencies]
+dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-text = { path = "../dryn-text", version = "0.0.0" }
+
 [lints]
 workspace = true
