@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 20db21884b10058f -->
+<!-- source: docs/reports/m2-progress.md | hash: 240874cd39c2822d -->
 
 # Avance de M2
 
@@ -14,7 +14,7 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 ## Sin hacer
 
-El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, métodos, funciones anónimas, `import` y el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
+El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, funciones anónimas, `import` y el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
 
 ## Límites de esta versión
 

@@ -12,7 +12,7 @@ Date: 2026-12-22. Status: **in progress.**
 
 ## Not done
 
-Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, methods, anonymous functions, `import` and the bytecode verifier. Using one gives an error that says it is not supported.
+Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, anonymous functions, `import` and the bytecode verifier. Using one gives an error that says it is not supported.
 
 ## Limits of this version
 
