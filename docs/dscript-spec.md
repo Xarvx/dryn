@@ -638,6 +638,28 @@ pub component Card:
 - `let` inside a component is a derived value.
 - `watch count:` runs a block when `count` changes.
 
+### Events of a component **[Decided]** (record 0019)
+
+```
+pub component Tally:
+    pub prop title: Text
+    pub event removed
+
+    view:
+        Button "Remove {title}":
+            on click: emit removed
+
+# whoever uses it, in its own view
+Tally title = "Apples":
+    on removed: count -= 1
+```
+
+- `event` declares something the component can tell whoever uses it. It must be `pub` to be heard from outside.
+- `emit` sends it. The answer runs right there; then the component continues.
+- An event nobody listens to is ignored.
+- A view cannot emit. Emit from a handler or a function.
+- **[Open]** How an event carries a value.
+
 ### Control in the view
 
 ```
@@ -760,6 +782,7 @@ A block program and its DScript generate the same AST.
 | `Text "..."` | Widget block with slots |
 | `t("key")` / `t"..."` | "Translated text" block with key picker and preview |
 | `on click:` | Event block |
+| `emit removed` | Block that sends an event |
 | `state` | State block |
 | `try:` / `catch e:` | Error handling block |
 

@@ -151,6 +151,22 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
             "unknown enum",
         )
     };
+    let handler = |func: u32, args: Reg, argc: u32| {
+        span(args, argc)?;
+        let handler = program
+            .functions
+            .get(func as usize)
+            .filter(|_| func != 0)
+            .ok_or("unknown function")?;
+        ensure(handler.params == argc, "wrong number of arguments")?;
+        ensure(
+            !handler.fails
+                && !handler.drops
+                && f.method_of.is_some()
+                && handler.method_of == f.method_of,
+            "bad event handler",
+        )
+    };
     // Every instruction is listed, so a new one cannot be added without deciding its checks.
     match instr {
         Instr::Const { dst, k } => {
@@ -282,26 +298,12 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
         Instr::Property { src, .. } => reg(*src),
         Instr::Handler {
             func, args, argc, ..
-        } => {
-            span(*args, *argc)?;
-            let handler = program
-                .functions
-                .get(*func as usize)
-                .filter(|_| *func != 0)
-                .ok_or("unknown function")?;
-            ensure(handler.params == *argc, "wrong number of arguments")?;
-            ensure(
-                !handler.fails
-                    && !handler.drops
-                    && f.method_of.is_some()
-                    && handler.method_of == f.method_of,
-                "bad event handler",
-            )
-        }
+        } => handler(*func, *args, *argc),
         Instr::Child {
             component,
             args,
             count,
+            listeners,
         } => {
             span(*args, *count)?;
             let c = program
@@ -310,8 +312,14 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
                 .ok_or("unknown component")?;
             ensure(c.props == *count, "wrong number of props")?;
             ensure(c.public || c.file == f.file, "use of a private component")?;
-            ensure(f.method_of.is_some(), "a component outside a view")
+            ensure(f.method_of.is_some(), "a component outside a view")?;
+            listeners.iter().try_for_each(|l| {
+                ensure(l.event < c.events, "unknown event")?;
+                handler(l.func, l.args, l.argc)
+            })
         }
+        // An event nobody listens to is ignored, so its number needs no check.
+        Instr::Emit { .. } => ensure(f.method_of.is_some(), "an event outside a component"),
         Instr::Print { src, enum_id: id } => {
             reg(*src)?;
             enum_id(*id)

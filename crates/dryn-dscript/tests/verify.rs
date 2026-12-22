@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use dryn_dscript::{compile_program, parse};
-use dryn_vm::{Instr, Program, verify};
+use dryn_vm::{Instr, Listener, Program, verify};
 
 const LIB: &str = "pub ref type Safe:
     code = 7
@@ -135,8 +135,29 @@ fn other(): print(1)
         component: 0,
         args: 0,
         count: 0,
+        listeners: Vec::new(),
     };
     rejected(&p, "use of a private component");
+    p.components[0].public = true;
+    let mut listen = |event, func| {
+        if let Instr::Child { listeners, .. } = &mut p.functions[view].code[0] {
+            *listeners = vec![Listener {
+                event,
+                func,
+                args: 0,
+                argc: 0,
+            }];
+        }
+        p.components[0].events = 1;
+        p.clone()
+    };
+    rejected(&listen(1, 1), "unknown event");
+    rejected(&listen(0, 99), "unknown function");
+    rejected(&listen(0, function(&good, "other")), "bad event handler");
+    let mut p = good.clone();
+    p.functions[0].code.insert(0, Instr::Emit { event: 0 });
+    p.functions[0].lines.insert(0, 1);
+    rejected(&p, "an event outside a component");
 
     let change = |to: u32, count: u32| {
         let mut p = good.clone();

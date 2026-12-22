@@ -4,13 +4,15 @@
 
 use std::collections::HashSet;
 
-use dryn_vm::{Constant, Function as Code, Instr, Property, Trigger, Widget};
+use dryn_vm::{Constant, Function as Code, Instr, Listener, Property, Reg, Trigger, Widget};
 
 use super::{
     Body, Effects, Header, Local, MethodInfo, Res, Role, Source, Tables, Ty, count, error,
     unsupported,
 };
-use crate::ast::{self, Block, Expr, ExprKind, Function, Pos, StmtKind, Visibility};
+use crate::ast::{
+    self, Block, Expr, ExprKind, Function, Member, MemberKind, Pos, StmtKind, Visibility,
+};
 
 /// Widgets of the design (section 11 of `docs/render-spec.md`) that arrive later.
 const LATER_WIDGETS: &[&str] = &[
@@ -125,6 +127,59 @@ impl<'a> Tables<'a> {
         Ok(())
     }
 
+    /// Registers the events of a component, once its fields and functions are known.
+    pub(super) fn component_events(
+        &mut self,
+        id: usize,
+        members: &'a [Member],
+        pos: Pos,
+    ) -> Res<()> {
+        let mut events: Vec<(&'a str, bool)> = Vec::new();
+        for member in members {
+            let MemberKind::Event { vis, name } = &member.kind else {
+                continue;
+            };
+            if events.iter().any(|(e, _)| e == name)
+                || self.records[id].fields.iter().any(|f| f.name == name)
+                || self.methods.contains_key(&(id, name.as_str()))
+            {
+                return error(pos, "E0201", format!("`{name}` repeats"), None);
+            }
+            events.push((name, *vis != Visibility::Private));
+        }
+        if let Some(i) = self.records[id].component {
+            self.components[i as usize].events = count(events.len());
+        }
+        self.records[id].events = events;
+        Ok(())
+    }
+
+    /// `emit event`
+    pub(super) fn emit_event(&mut self, b: &mut Body, pos: Pos, event: &str) -> Res<()> {
+        let Some(id) = b.self_type.filter(|_| b.component) else {
+            return error(
+                pos,
+                "E0410",
+                "`emit` only works inside a component",
+                Some("use it in a function or in an `on` of the component"),
+            );
+        };
+        let record = &self.records[id];
+        let Some(index) = record.events.iter().position(|(e, _)| *e == event) else {
+            return error(
+                pos,
+                "E0402",
+                format!("`{}` has no event `{event}`", record.name),
+                Some("declare it in the component: `pub event name`"),
+            );
+        };
+        b.writes = true;
+        b.emit(Instr::Emit {
+            event: count(index),
+        });
+        Ok(())
+    }
+
     /// The function that returns a component with its first state.
     pub(super) fn create_component(
         &mut self,
@@ -194,7 +249,7 @@ impl<'a> Tables<'a> {
                 return error(
                     *pos,
                     "E0406",
-                    "a view cannot call a function that changes the state",
+                    "a view cannot call a function that changes the state or emits an event",
                     Some("call it from an event, such as `on click:`"),
                 );
             }
@@ -268,7 +323,13 @@ impl<'a> Tables<'a> {
                         let message = "`on click` receives no value";
                         return error(stmt.pos, "E0402", message, None);
                     }
-                    self.handler(b, stmt.pos, body)?;
+                    let (func, first, total) = self.handler(b, stmt.pos, event, body)?;
+                    b.emit(Instr::Handler {
+                        event: Trigger::Click,
+                        func,
+                        args: first,
+                        argc: total,
+                    });
                 }
                 _ if group => self.statement(b, stmt)?,
                 _ => {
@@ -282,7 +343,8 @@ impl<'a> Tables<'a> {
         Ok(())
     }
 
-    /// A component used inside another. Its props are its only properties.
+    /// A component used inside another. Its props are its only properties, and what goes
+    /// inside it are the answers to its events.
     fn child(
         &mut self,
         b: &mut Body,
@@ -298,9 +360,6 @@ impl<'a> Tables<'a> {
             let message = format!("give `{name}` its values by name");
             return error(value.pos, "E0401", message, Some("write `name = value`"));
         }
-        if body.is_some() {
-            return unsupported(pos, "putting something inside a component");
-        }
         let inside = b.self_type == Some(id);
         let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = record
             .fields
@@ -314,11 +373,54 @@ impl<'a> Tables<'a> {
             .map(|p| (Some(p.name.as_str()), &p.value))
             .collect();
         let args = self.arguments(b, pos, &name, home, &given, &wanted)?;
+        let mut listeners: Vec<Listener> = Vec::new();
+        for stmt in body.into_iter().flatten() {
+            let StmtKind::On {
+                event,
+                binding,
+                body,
+            } = &stmt.kind
+            else {
+                return unsupported(stmt.pos, "putting widgets inside a component");
+            };
+            let events = &self.records[id].events;
+            let Some(index) = events.iter().position(|(e, _)| e == event) else {
+                let message = format!("`{name}` has no event `{event}`");
+                return error(stmt.pos, "E0402", message, None);
+            };
+            if !events[index].1 && !inside {
+                let message = format!("`{event}` is private in `{name}`");
+                return error(
+                    stmt.pos,
+                    "E0219",
+                    message,
+                    Some("declare it as `pub event`"),
+                );
+            }
+            let index = count(index);
+            if listeners.iter().any(|l| l.event == index) {
+                let message = format!("`on {event}` repeats");
+                return error(stmt.pos, "E0201", message, None);
+            }
+            if binding.is_some() {
+                let message = format!("`on {event}` receives no value");
+                return error(stmt.pos, "E0402", message, None);
+            }
+            // Its registers stay in use until the component is placed.
+            let (func, first, total) = self.handler(b, stmt.pos, event, body)?;
+            listeners.push(Listener {
+                event: index,
+                func,
+                args: first,
+                argc: total,
+            });
+        }
         b.line = pos.line;
         b.emit(Instr::Child {
             component,
             args,
             count: count(wanted.len()),
+            listeners,
         });
         Ok(())
     }
@@ -386,8 +488,15 @@ impl<'a> Tables<'a> {
     }
 
     /// Compiles what an event does as a function of its own. It receives the component and a
-    /// copy of the variables of the view around it, such as those of a `for`.
-    fn handler(&mut self, b: &mut Body, pos: Pos, body: &'a Block) -> Res<()> {
+    /// copy of the variables of the view around it, such as those of a `for`. Returns the
+    /// function, and the first register and number of its arguments.
+    fn handler(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        event: &str,
+        body: &'a Block,
+    ) -> Res<(u32, Reg, u32)> {
         let mut captured: Vec<(String, Local)> = Vec::new();
         for (name, local) in b.scopes.iter().rev().flatten() {
             if !captured.iter().any(|(n, _)| n == name) {
@@ -402,12 +511,6 @@ impl<'a> Tables<'a> {
             let src = local.reg;
             b.emit(Instr::Move { dst, src });
         }
-        b.emit(Instr::Handler {
-            event: Trigger::Click,
-            func: count(self.first_handler + self.handlers.len()),
-            args: first,
-            argc,
-        });
 
         let mut inner = Body::new(Ty::Unit);
         inner.line = pos.line;
@@ -434,8 +537,10 @@ impl<'a> Tables<'a> {
             method_of: b.self_type.map(count),
             drops: false,
         };
+        let func = count(self.first_handler + self.handlers.len());
+        let name = format!("on {event}");
         self.handlers
-            .push(inner.finish("on click", self.current, header));
-        Ok(())
+            .push(inner.finish(&name, self.current, header));
+        Ok((func, first, argc))
     }
 }

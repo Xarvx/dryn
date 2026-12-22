@@ -242,6 +242,7 @@ impl Printer {
                     .map_or_else(String::new, |b| format!(" {b}"));
                 self.block(&format!("on {event}{binding}"), comment, body);
             }
+            StmtKind::Emit(event) => self.line(&format!("emit {event}"), comment),
             StmtKind::Import { path, alias } => {
                 let alias = alias
                     .as_ref()
@@ -309,6 +310,9 @@ impl Printer {
                     text.push_str(&expr(value, level::ANY));
                 }
                 self.line(&text, comment);
+            }
+            MemberKind::Event { vis, name } => {
+                self.line(&format!("{}event {name}", visibility(*vis)), comment);
             }
             MemberKind::Method(f) => self.function(f, comment),
             MemberKind::View(body) => self.block("view", comment, body),

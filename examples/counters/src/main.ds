@@ -5,6 +5,7 @@ from tally import Tally
 pub component Board:
     state names = ["Manzanas", "Peras"]
     state big = false
+    state total = 0
 
     fn step() -> Int:
         if big: return 10
@@ -13,7 +14,10 @@ pub component Board:
     view:
         Column gap = 12 align = center justify = center:
             for name in names:
-                Tally title = name step = step()
+                Tally title = name step = step():
+                    on raised: total += step()
+                    on lowered: total -= step()
+            Text "Total: {total}"
             Row gap = 8:
                 Button "Añadir":
                     on click: names.push("Cesta {names.len() + 1}")

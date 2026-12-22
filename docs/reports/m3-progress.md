@@ -8,7 +8,7 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
 - `dryn-layout`: rows and columns over `taffy`, with `start` and `end`, mirrored for right-to-left.
 - `dryn-ui`: `text`, `button`, `row` and `column`; state and messages; clicks, hover, keyboard focus (Tab, Shift+Tab, Enter, Space) and a semantic tree with `lang`.
-- DScript: `component`, `prop`, `state`, components inside others, component functions, `view`, `if` and `for` in the view, and `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Properties: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, and `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Properties: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
@@ -61,4 +61,4 @@ The Counter in DScript, also driven with clicks and keys in a real 800 x 600 win
 
 ## Not done
 
-`let`, `watch` and `view on` in components; a way for a component to tell its parent that something happened, which `docs/dscript-spec.md` does not define; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextField`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, color emoji are not drawn, and there is no text editing or IME yet. `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.
+`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextField`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, color emoji are not drawn, and there is no text editing or IME yet. `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.

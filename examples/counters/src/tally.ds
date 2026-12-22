@@ -3,12 +3,18 @@
 pub component Tally:
     pub prop title: Text
     pub prop step = 1
+    pub event raised
+    pub event lowered
     state count = 0
 
     view:
         Row gap = 8 align = center:
             Text "{title}: {count}" width = 120
             Button "-":
-                on click: count -= step
+                on click:
+                    count -= step
+                    emit lowered
             Button "+":
-                on click: count += step
+                on click:
+                    count += step
+                    emit raised

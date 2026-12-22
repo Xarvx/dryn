@@ -95,6 +95,8 @@ struct RecordInfo<'a> {
     module: usize,
     public: bool,
     fields: Vec<FieldInfo<'a>>,
+    /// Events of a component, and whether other components may listen to them.
+    events: Vec<(&'a str, bool)>,
     /// Class index of a `ref type`.
     class: Option<u32>,
     /// Index of a component.
@@ -135,10 +137,11 @@ enum Role {
     View,
 }
 
-/// What a function of a component does to its state, to keep views from changing it.
+/// What a function of a component does, to keep views from having effects.
 struct Effects {
     module: usize,
     view: bool,
+    /// It changes the state or emits an event.
     writes: bool,
     /// Functions of the same component it calls.
     calls: Vec<(usize, Pos)>,
@@ -540,6 +543,7 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     module: t.current,
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
+                    events: Vec::new(),
                     class,
                     component: None,
                 });
@@ -559,6 +563,7 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     module: t.current,
                     public: *vis != Visibility::Private,
                     fields: Vec::new(),
+                    events: Vec::new(),
                     class: Some(class),
                     component: Some(count(t.components.len())),
                 });
@@ -567,6 +572,7 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                     create: 0,
                     view: 0,
                     props: 0,
+                    events: 0,
                     file: count(t.current),
                     public: *vis != Visibility::Private,
                 });
@@ -814,6 +820,7 @@ fn declare_functions<'a>(
                     match &member.kind {
                         MemberKind::Field(_)
                         | MemberKind::Prop(_)
+                        | MemberKind::Event { .. }
                         | MemberKind::State(_)
                         | MemberKind::View(_) => {}
                         MemberKind::Method(f) => {
@@ -894,6 +901,7 @@ fn declare_component<'a>(
             t.component_function(id, f, pos, sources)?;
         }
     }
+    t.component_events(id, members, pos)?;
     for (role, this, part) in [
         (Role::Create(id), None, "create"),
         (Role::View, Some((id, false)), "view"),
@@ -1660,6 +1668,7 @@ impl<'a> Tables<'a> {
                 properties,
                 body,
             } => self.widget(b, pos, name, value.as_ref(), properties, body.as_ref())?,
+            StmtKind::Emit(event) => self.emit_event(b, pos, event)?,
             StmtKind::On { .. } => {
                 return error(
                     pos,

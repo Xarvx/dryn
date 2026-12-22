@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: 6b7fc6224efce1b5 -->
+<!-- source: docs/dscript-spec.md | hash: 0736b803308de89b -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -640,6 +640,28 @@ pub component Card:
 - `let` dentro de un componente es un valor derivado.
 - `watch cuenta:` ejecuta un bloque cuando `cuenta` cambia.
 
+### Eventos de un componente **[Decidido]** (registro 0019)
+
+```
+pub component Tally:
+    pub prop title: Text
+    pub event removed
+
+    view:
+        Button "Remove {title}":
+            on click: emit removed
+
+# whoever uses it, in its own view
+Tally title = "Apples":
+    on removed: count -= 1
+```
+
+- `event` declara algo que el componente puede contar a quien lo usa. Debe ser `pub` para oírse desde fuera.
+- `emit` lo envía. La respuesta corre justo ahí; después sigue el componente.
+- Un evento que nadie escucha se ignora.
+- Una vista no puede emitir. Emite desde un manejador o una función.
+- **[Abierto]** Cómo lleva un valor un evento.
+
 ### Control en la vista
 
 ```
@@ -762,6 +784,7 @@ Un programa en bloques y su DScript generan el mismo AST.
 | `Text "..."` | Bloque de widget con ranuras |
 | `t("key")` / `t"..."` | Bloque "Texto traducido" con selector de clave y vista previa |
 | `on click:` | Bloque de evento |
+| `emit removed` | Bloque que envía un evento |
 | `state` | Bloque de estado |
 | `try:` / `catch e:` | Bloque de manejo de errores |
 

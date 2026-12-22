@@ -138,8 +138,15 @@ struct Frame {
     keep_self: Option<Reg>,
     /// Set for `drop` and views, whose result nobody waits for.
     discard: bool,
-    /// Set while a component inside another is created: where it goes and its view.
-    mount: Option<(Place, u32)>,
+    /// Set while a component inside another is created.
+    mount: Option<Mount>,
+}
+
+/// A component being created inside a view.
+struct Mount {
+    place: Place,
+    view: u32,
+    listeners: Vec<(u32, Handler)>,
 }
 
 impl Frame {
@@ -195,7 +202,12 @@ struct Tree {
     placed: HashMap<(usize, usize, usize), usize>,
     /// The components of this view.
     children: HashMap<Place, Rc<Object>>,
+    listeners: Listeners,
 }
+
+/// What to do on the events of each component of a view, by its address. The components are
+/// alive while this is in use.
+type Listeners = HashMap<usize, Vec<(u32, Handler)>>;
 
 /// Which component inside a view: the address of its parent, which is alive while the place is
 /// in use, the function and instruction that place it, and how many came before from there.
@@ -209,8 +221,19 @@ struct Host {
     tree: Option<Tree>,
     /// The components inside others, as of the last view.
     children: HashMap<Place, Rc<Object>>,
+    /// What they answer to.
+    listeners: Listeners,
     /// What the outermost function returned.
     result: Value,
+}
+
+impl Tree {
+    fn place(&mut self, place: Place, child: &Rc<Object>, listeners: Vec<(u32, Handler)>) {
+        if !listeners.is_empty() {
+            self.listeners.insert(Rc::as_ptr(child).addr(), listeners);
+        }
+        self.children.insert(place, Rc::clone(child));
+    }
 }
 
 impl Host {
@@ -335,6 +358,7 @@ impl<'o> Session<'o> {
         let tree = self.host.tree.take().unwrap_or_default();
         // Those that are no longer shown are released here.
         self.host.children = tree.children;
+        self.host.listeners = tree.listeners;
         Ok(tree.done)
     }
 
@@ -357,6 +381,7 @@ impl<'o> Session<'o> {
     pub fn finish(mut self) -> Result<Report, RuntimeError> {
         self.app = Value::Unit;
         self.host.children.clear();
+        self.host.listeners.clear();
         self.settle()?;
         Ok(self.objects.collect(&self.program, &self.dead))
     }
@@ -367,6 +392,7 @@ impl Drop for Session<'_> {
         // Objects that hold each other would never be freed otherwise.
         self.app = Value::Unit;
         self.host.children.clear();
+        self.host.listeners.clear();
         self.objects.collect(&self.program, &self.dead);
     }
 }
@@ -571,15 +597,15 @@ fn step(
                 None => None,
             };
             let (dst, discard) = (frame.dst, frame.discard);
-            let mount = frame.mount;
+            let mount = frame.mount.take();
             frames.pop();
-            if let Some((place, view)) = mount {
+            if let Some(mount) = mount {
                 let Value::Object(child) = value else {
                     return Err(bad());
                 };
                 let tree = host.tree.as_mut().ok_or_else(bad)?;
-                tree.children.insert(place, Rc::clone(&child));
-                return push_view(program, frames, view, child);
+                tree.place(mount.place, &child, mount.listeners);
+                return push_view(program, frames, mount.view, child);
             }
             match frames.last_mut() {
                 _ if discard => {}
@@ -770,6 +796,7 @@ fn step(
             component,
             args,
             count,
+            listeners,
         } => {
             // A component that always shows itself would never end.
             if depth >= MAX_WIDGET_DEPTH {
@@ -788,6 +815,11 @@ fn step(
             let place = (site.0, site.1, site.2, *times);
             *times += 1;
             let mut props = frame.range(*args, *count)?.to_vec();
+            let mut answers = Vec::with_capacity(listeners.len());
+            for l in listeners {
+                let args = frame.range(l.args, l.argc)?.to_vec();
+                answers.push((l.event, Handler { func: l.func, args }));
+            }
             if let Some(child) = host.children.get(&place) {
                 let child = Rc::clone(child);
                 {
@@ -797,7 +829,7 @@ fn step(
                 }
                 // The old props are released once nothing is borrowed.
                 drop(props);
-                tree.children.insert(place, Rc::clone(&child));
+                tree.place(place, &child, answers);
                 push_view(program, frames, component.view, child)?;
             } else {
                 let index = component.create as usize;
@@ -806,7 +838,35 @@ fn step(
                 for (slot, value) in next.regs.iter_mut().zip(props) {
                     *slot = value;
                 }
-                next.mount = Some((place, component.view));
+                next.mount = Some(Mount {
+                    place,
+                    view: component.view,
+                    listeners: answers,
+                });
+                frames.push(next);
+            }
+        }
+        Instr::Emit { event } => {
+            let Value::Object(this) = frame.get(0)? else {
+                return Err(bad());
+            };
+            // A view only describes: it cannot send events.
+            if host.tree.is_some() {
+                return Err(bad());
+            }
+            let answers = host.listeners.get(&Rc::as_ptr(this).addr());
+            let answer = answers.and_then(|all| all.iter().find(|(e, _)| e == event));
+            if let Some((_, handler)) = answer {
+                if depth >= MAX_CALL_DEPTH {
+                    return Err(("R0004", "too many nested calls".to_owned()));
+                }
+                let index = handler.func as usize;
+                let function = program.functions.get(index).ok_or_else(bad)?;
+                let mut next = new_frame(function, index, 0);
+                for (slot, value) in next.regs.iter_mut().zip(&handler.args) {
+                    slot.clone_from(value);
+                }
+                next.discard = true;
                 frames.push(next);
             }
         }

@@ -176,6 +176,17 @@ impl<'a> Parser<'a> {
         matches!(self.peek(), Kind::Keyword(q) if q == k)
     }
 
+    /// `event` and `emit` are only special right before a name, so both still work as names.
+    fn eat_before_name(&mut self, word: &str) -> bool {
+        let found = self.peek() == Kind::Ident
+            && self.text(self.token()) == word
+            && self.peek_at(1) == Kind::Ident;
+        if found {
+            self.bump();
+        }
+        found
+    }
+
     fn eat(&mut self, p: &str) -> bool {
         let found = self.is_punct(p);
         if found {
@@ -394,6 +405,11 @@ impl<'a> Parser<'a> {
                 }
                 *comment = self.end_line()?;
                 StmtKind::FromImport { path, names }
+            }
+            _ if self.eat_before_name("emit") => {
+                let event = self.name()?;
+                *comment = self.end_line()?;
+                StmtKind::Emit(event)
             }
             _ => self.expr_or_assign(comment)?,
         };
@@ -849,6 +865,10 @@ impl<'a> Parser<'a> {
                     ty,
                     default,
                 })
+            } else if self.eat_before_name("event") {
+                let name = self.name()?;
+                comment_after = self.end_line()?;
+                MemberKind::Event { vis, name }
             } else if self.is_word("fn") {
                 MemberKind::Method(self.function(vis, &mut comment_after)?)
             } else if vis == Visibility::Private && self.eat_word("view") {
@@ -870,7 +890,7 @@ impl<'a> Parser<'a> {
                     Some("use a function that returns the value"),
                 );
             } else {
-                return self.unexpected("`prop`, `state`, `fn` or `view`");
+                return self.unexpected("`prop`, `event`, `state`, `fn` or `view`");
             };
             members.push(Member {
                 comments,

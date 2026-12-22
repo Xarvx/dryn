@@ -222,6 +222,7 @@ fn mistakes_have_codes() {
 fn printing_a_component_keeps_its_tree() {
     let src = "pub component C:
     # a state
+    pub event gone  # told
     pub prop title: Text
     prop size = 2 # big
     pub state n: Int = 0  # why
@@ -235,7 +236,8 @@ fn printing_a_component_keeps_its_tree() {
                         # bye
                         on click: f()
         else:
-            cards.Card title = title
+            cards.Card title = title:
+                on gone: emit gone
 ";
     let printed = to_source(&parse(src).unwrap());
     assert_eq!(to_source(&parse(&printed).unwrap()), printed);
@@ -246,7 +248,10 @@ fn printing_a_component_keeps_its_tree() {
         "# bye",
         "pub prop title: Text",
         "prop size = 2  # big",
-        "cards.Card title = title",
+        "cards.Card title = title:",
+        "on gone:",
+        "emit gone",
+        "pub event gone  # told",
     ] {
         assert!(printed.contains(kept), "{printed}");
     }
@@ -274,16 +279,19 @@ fn every_counter_keeps_its_own_count() {
         let all = names(app).into_iter();
         all.filter(|n| n.contains(':')).collect::<Vec<_>>()
     };
-    assert_eq!(titles(&app), ["Manzanas: 0", "Peras: 0"]);
+    assert_eq!(titles(&app), ["Manzanas: 0", "Peras: 0", "Total: 0"]);
     // The first `+` is the one of the first counter.
     click(&mut app, "+");
     click(&mut app, "+");
-    assert_eq!(titles(&app), ["Manzanas: 2", "Peras: 0"]);
+    assert_eq!(titles(&app), ["Manzanas: 2", "Peras: 0", "Total: 2"]);
     // A new prop reaches the counters without losing their count.
     click(&mut app, "De 1 en 1");
     click(&mut app, "+");
     click(&mut app, "Añadir");
-    assert_eq!(titles(&app), ["Manzanas: 12", "Peras: 0", "Cesta 3: 0"]);
+    assert_eq!(
+        titles(&app),
+        ["Manzanas: 12", "Peras: 0", "Cesta 3: 0", "Total: 12"]
+    );
     assert_eq!(app.finish().unwrap().leaks, []);
 }
 
@@ -396,4 +404,82 @@ pub component Card:
     assert_eq!(app(&needy, None), "E0409");
     let leaky = format!("type T:\n    pub n = 1\npub component A:\n    pub prop t: T{view}");
     assert_eq!(app(&leaky, None), "E0304");
+}
+
+#[test]
+fn a_component_tells_its_parent() {
+    let src = "component Leaf:
+    pub prop name: Text
+    pub event chosen
+    state times = 0
+    fn choose():
+        times += 1
+        emit chosen
+        print(\"after {times}\")
+    view:
+        Button name:
+            on click: choose()
+component Group:
+    pub prop names: List[Text]
+    pub event any
+    view:
+        Row:
+            for n in names:
+                Leaf name = n:
+                    on chosen:
+                        print(n)
+                        emit any
+pub component C:
+    pub event ignored
+    state total = 0
+    view:
+        Column:
+            Text \"{total}\"
+            Group names = [\"a\", \"b\"]:
+                on any:
+                    total += 1
+                    emit ignored
+            Leaf name = \"alone\"
+";
+    let mut out = Vec::new();
+    let mut app = start(src, &mut out);
+    for name in ["a", "b", "alone", "b"] {
+        click(&mut app, name);
+    }
+    assert_eq!(names(&app), ["3", "a", "b", "alone"]);
+    assert_eq!(app.finish().unwrap().leaks, []);
+    // The answer runs right where the event is emitted.
+    assert_eq!(out, b"a\nafter 1\nb\nafter 1\nafter 1\nb\nafter 2\n");
+}
+
+#[test]
+fn mistakes_with_events_have_codes() {
+    let cards = "pub component Card:
+    pub event gone
+    event secret
+    view: Text \"\"
+";
+    let using = |inside: &str| {
+        let main =
+            format!("from cards import Card\npub component C:\n    view:\n        Card:\n{inside}");
+        program(cards, &main, None).err().unwrap_or("none")
+    };
+    let on = "            on gone: print(1)\n";
+    assert_eq!(using(on), "none");
+    assert_eq!(using(&on.repeat(2)), "E0201");
+    assert_eq!(using("            on other: print(1)\n"), "E0402");
+    assert_eq!(using("            on gone x: print(1)\n"), "E0402");
+    assert_eq!(using("            on secret: print(1)\n"), "E0219");
+
+    let with = |members: &str| code(&component(members, "Text \"\""));
+    assert_eq!(with("fn f(): emit gone"), "E0402");
+    assert_eq!(with("event a\nevent a"), "E0201");
+    assert_eq!(with("event a\nstate a = 0"), "E0201");
+    assert_eq!(with("event a\nfn a(): print(1)"), "E0201");
+    assert_eq!(code("fn f(): emit gone\n"), "E0410");
+    let members = "event a\nfn f() -> Text:\n    emit a\n    return \"\"";
+    assert_eq!(code(&component(members, "Text f()")), "E0406");
+    // Neither word is reserved.
+    let src = "var emit = 1\nlet event = emit\nemit = event + 1\nprint(emit)\n";
+    assert!(compile(&parse(src).unwrap()).is_ok());
 }

@@ -155,6 +155,13 @@ pub enum MemberKind {
     Drop(Block),
     /// `prop name: Type` of a component, given by whoever uses it.
     Prop(Field),
+    /// `event name` of a component, sent with `emit` to whoever uses it.
+    Event {
+        /// Visibility.
+        vis: Visibility,
+        /// Name.
+        name: String,
+    },
     /// `state name = value` of a component.
     State(Field),
     /// `view:` of a component.
@@ -293,6 +300,8 @@ pub enum StmtKind {
     Break,
     /// `continue`
     Continue,
+    /// `emit event`: tells whoever uses the component.
+    Emit(String),
     /// `fail error`
     Fail(Expr),
     /// `try:` with `catch name:`

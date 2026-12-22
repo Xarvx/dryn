@@ -300,6 +300,14 @@ pub enum Instr {
         args: Reg,
         /// Number of props.
         count: u32,
+        /// What to do on its events. An event without an entry is ignored.
+        listeners: Vec<Listener>,
+    },
+    /// Sends an event of the component in register 0 to whoever placed it. The answer runs
+    /// before the next instruction.
+    Emit {
+        /// Position among the events of the component.
+        event: u32,
     },
     /// Writes one line to the output.
     Print {
@@ -308,6 +316,19 @@ pub enum Instr {
         /// Enum names used to print it, if it is an enum.
         enum_id: Option<u32>,
     },
+}
+
+/// What a view does on an event of a component it places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Listener {
+    /// Position among the events of the component.
+    pub event: u32,
+    /// Function that runs.
+    pub func: u32,
+    /// First register of its arguments, kept until it runs: the component of the view first.
+    pub args: Reg,
+    /// Number of arguments.
+    pub argc: u32,
 }
 
 /// The engine widgets.
@@ -400,6 +421,8 @@ pub struct Component {
     pub view: u32,
     /// Number of props, which are the first fields of the object.
     pub props: u32,
+    /// Number of events.
+    pub events: u32,
     /// File that declares it, as an index into [`Program::files`].
     pub file: u32,
     /// Declared with `pub`.
