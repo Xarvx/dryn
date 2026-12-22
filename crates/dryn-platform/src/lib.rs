@@ -4,4 +4,4 @@
 
 mod window;
 
-pub use window::{Backend, Options, PlatformError, Summary, run};
+pub use window::{App, Backend, Options, PlatformError, Summary, run};

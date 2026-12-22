@@ -8,5 +8,14 @@ rust-version.workspace = true
 authors.workspace = true
 publish = false
 
+[dependencies]
+dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-layout = { path = "../dryn-layout", version = "0.0.0" }
+dryn-render = { path = "../dryn-render", version = "0.0.0" }
+dryn-text = { path = "../dryn-text", version = "0.0.0" }
+
+[dev-dependencies]
+dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
+
 [lints]
 workspace = true

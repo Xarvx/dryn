@@ -5,12 +5,14 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+use dryn_core::{Event, Key};
 use dryn_render::gpu::Gpu;
 use dryn_render::{DrawList, cpu};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
 
 /// How to open the window.
@@ -24,6 +26,15 @@ pub struct Options {
     pub height: u32,
     /// Skip the GPU and draw on the CPU.
     pub force_cpu: bool,
+}
+
+/// What fills a window and answers to the user.
+pub trait App {
+    /// Describes a frame for a size in physical pixels and a scale factor.
+    fn draw(&mut self, width: u32, height: u32, scale: f32) -> DrawList;
+
+    /// Handles input. Returns whether the window must be drawn again.
+    fn event(&mut self, event: Event) -> bool;
 }
 
 /// What is drawing the window.
@@ -112,19 +123,58 @@ fn present_cpu(
     Ok(true)
 }
 
-struct App<D, R> {
+/// The events of the widgets that a window event means.
+fn input(event: &WindowEvent, modifiers: ModifiersState) -> Option<Event> {
+    match event {
+        #[allow(clippy::cast_possible_truncation)] // Window positions are small.
+        WindowEvent::CursorMoved { position, .. } => Some(Event::PointerMoved {
+            x: position.x as f32,
+            y: position.y as f32,
+        }),
+        WindowEvent::CursorLeft { .. } => Some(Event::PointerLeft),
+        WindowEvent::MouseInput {
+            state,
+            button: MouseButton::Left,
+            ..
+        } => Some(match state {
+            ElementState::Pressed => Event::PointerPressed,
+            ElementState::Released => Event::PointerReleased,
+        }),
+        WindowEvent::KeyboardInput { event, .. }
+            if event.state == ElementState::Pressed && !event.repeat =>
+        {
+            let WinitKey::Named(named) = event.logical_key else {
+                return None;
+            };
+            let key = match named {
+                NamedKey::Tab if modifiers.shift_key() => Key::BackTab,
+                NamedKey::Tab => Key::Tab,
+                NamedKey::Enter => Key::Enter,
+                NamedKey::Space => Key::Space,
+                _ => return None,
+            };
+            Some(Event::Key(key))
+        }
+        _ => None,
+    }
+}
+
+struct Runner<A, R> {
     options: Options,
-    draw: D,
+    app: A,
     ready: R,
+    modifiers: ModifiersState,
+    /// Where the pointer was last seen.
+    pointer: Option<Event>,
     window: Option<Arc<Window>>,
     screen: Option<Screen>,
     frames: u64,
     failure: Option<PlatformError>,
 }
 
-impl<D, R> App<D, R>
+impl<A, R> Runner<A, R>
 where
-    D: FnMut(u32, u32, f64) -> DrawList,
+    A: App,
     R: FnMut(&Backend),
 {
     fn open(&mut self, events: &ActiveEventLoop) -> Result<(), PlatformError> {
@@ -148,7 +198,9 @@ where
         if size.width == 0 || size.height == 0 {
             return Ok(());
         }
-        let list = (self.draw)(size.width, size.height, window.scale_factor());
+        #[allow(clippy::cast_possible_truncation)] // Scale factors are small numbers.
+        let scale = window.scale_factor() as f32;
+        let list = self.app.draw(size.width, size.height, scale);
         let shown = match screen {
             Screen::Gpu(gpu) => {
                 gpu.resize(size.width, size.height);
@@ -177,9 +229,9 @@ where
     }
 }
 
-impl<D, R> ApplicationHandler for App<D, R>
+impl<A, R> ApplicationHandler for Runner<A, R>
 where
-    D: FnMut(u32, u32, f64) -> DrawList,
+    A: App,
     R: FnMut(&Backend),
 {
     fn resumed(&mut self, events: &ActiveEventLoop) {
@@ -205,39 +257,63 @@ where
                     self.stop(events, e);
                 }
             }
-            _ => {}
+            WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
+            other => {
+                let Some(event) = input(&other, self.modifiers) else {
+                    return;
+                };
+                let mut changed = false;
+                match event {
+                    Event::PointerMoved { .. } => self.pointer = Some(event),
+                    // The system does not repeat a position that did not change, even after
+                    // the pointer left: say where it is before each press.
+                    Event::PointerPressed => {
+                        if let Some(moved) = self.pointer {
+                            changed = self.app.event(moved);
+                        }
+                    }
+                    _ => {}
+                }
+                changed |= self.app.event(event);
+                if changed && let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
         }
     }
 }
 
 /// Opens a window and waits until it is closed.
 ///
-/// `draw` gets the size in physical pixels and the scale factor. `ready` is told what draws the
-/// window, and again if that changes.
+/// `ready` is told what draws the window, and again if that changes.
 ///
 /// # Errors
 ///
 /// Returns [`PlatformError`] if the window cannot be opened or drawn at all.
 pub fn run(
     options: Options,
-    draw: impl FnMut(u32, u32, f64) -> DrawList,
+    app: impl App,
     ready: impl FnMut(&Backend),
 ) -> Result<Summary, PlatformError> {
     let events = EventLoop::new().map_err(window_error)?;
     // Sleep until something happens: no continuous drawing.
     events.set_control_flow(ControlFlow::Wait);
-    let mut app = App {
+    let mut runner = Runner {
         options,
-        draw,
+        app,
         ready,
+        modifiers: ModifiersState::empty(),
+        pointer: None,
         window: None,
         screen: None,
         frames: 0,
         failure: None,
     };
-    events.run_app(&mut app).map_err(window_error)?;
-    match app.failure {
+    events.run_app(&mut runner).map_err(window_error)?;
+    match runner.failure {
         Some(e) => Err(e),
-        None => Ok(Summary { frames: app.frames }),
+        None => Ok(Summary {
+            frames: runner.frames,
+        }),
     }
 }
