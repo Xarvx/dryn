@@ -19,6 +19,7 @@ name = "dryn-cli"
 version = "0.0.0"
 dependencies = [
  "dryn-dscript",
+ "dryn-fmt",
  "dryn-vm",
 ]
 
@@ -42,6 +43,9 @@ dependencies = [
 [[package]]
 name = "dryn-fmt"
 version = "0.0.0"
+dependencies = [
+ "dryn-dscript",
+]
 
 [[package]]
 name = "dryn-i18n"

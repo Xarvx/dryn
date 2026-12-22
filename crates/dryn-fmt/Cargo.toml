@@ -8,5 +8,8 @@ rust-version.workspace = true
 authors.workspace = true
 publish = false
 
+[dependencies]
+dryn-dscript = { path = "../dryn-dscript", version = "0.0.0" }
+
 [lints]
 workspace = true

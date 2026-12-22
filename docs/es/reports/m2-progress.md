@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 5616f8ff17e0b1ec -->
+<!-- source: docs/reports/m2-progress.md | hash: 20db21884b10058f -->
 
 # Avance de M2
 
@@ -8,13 +8,13 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 115 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 119 pruebas.
 
 `dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
 ## Sin hacer
 
-El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, métodos, funciones anónimas, `import`, el verificador de bytecode, `dryn new` y `dryn fmt`. Al usar uno, el error dice que aún no está disponible.
+El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, métodos, funciones anónimas, `import` y el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
 
 ## Límites de esta versión
 
@@ -44,4 +44,7 @@ El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no libe
 | Método con `self` en un `ref type` | No puede cambiar sus propios campos |
 | `weak` | Solo como campo de un `type` o `ref type` |
 | Programa detenido por un error | No se ejecutan más bloques `drop` |
+| `dryn new` | Un proyecto de consola: `dryn.toml`, `src/main.ds`, `.gitignore`; `entry = "main"` |
+| `dryn run` sin archivo | Ejecuta `src/main.ds` del proyecto de esta carpeta |
+| `dryn fmt` | Arregla espacios y líneas en blanco (una como mucho); los saltos de línea y la sangría no cambian |
 | Funciones de hitos posteriores | `component`, `async` y similares dan el error `E0103` |

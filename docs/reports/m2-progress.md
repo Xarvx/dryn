@@ -6,13 +6,13 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 115 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 119 tests pass.
 
 `dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` and `ref type` with methods, `weak` fields, `drop`, optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
 
 ## Not done
 
-Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, methods, anonymous functions, `import`, the bytecode verifier, `dryn new` and `dryn fmt`. Using one gives an error that says it is not supported.
+Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, methods, anonymous functions, `import` and the bytecode verifier. Using one gives an error that says it is not supported.
 
 ## Limits of this version
 
@@ -42,4 +42,7 @@ Compile-time cycle analysis (`dryn run` only warns about objects never freed), m
 | `self` method of a `ref type` | Cannot change its own fields |
 | `weak` | Only as a field of a `type` or `ref type` |
 | Program stopped by an error | No more `drop` blocks run |
+| `dryn new` | A console project: `dryn.toml`, `src/main.ds`, `.gitignore`; `entry = "main"` |
+| `dryn run` without a file | Runs `src/main.ds` of the project in this folder |
+| `dryn fmt` | Fixes spaces and blank lines (at most one); line breaks and indentation stay |
 | Features of later milestones | `component`, `async` and the like give error `E0103` |

@@ -2,6 +2,8 @@
 
 //! The `dryn` command line interface.
 
+mod project;
+
 use std::io::Write;
 use std::process::ExitCode;
 
@@ -13,7 +15,12 @@ const MAX_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 /// The parser and compiler are recursive; this covers the deepest code the parser accepts.
 const COMPILER_STACK: usize = 64 * 1024 * 1024;
 
-const USAGE: &str = "usage:\n  dryn run <file.ds>\n  dryn check <file.ds>...\n  dryn --version";
+const USAGE: &str = "usage:
+  dryn new <name>
+  dryn run [file.ds | project]
+  dryn check [file.ds | project]...
+  dryn fmt [--check] [file.ds | folder]...
+  dryn --version";
 
 fn read(path: &str) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
@@ -82,14 +89,38 @@ fn run(path: &str) -> ExitCode {
     }
 }
 
+/// Turns project folders (and no argument at all) into their entry file.
+fn with_entries(paths: &[String], action: impl FnOnce(&[String]) -> ExitCode) -> ExitCode {
+    let paths = if paths.is_empty() {
+        vec![".".to_owned()]
+    } else {
+        paths.to_vec()
+    };
+    match paths
+        .iter()
+        .map(|p| project::entry(p))
+        .collect::<Result<Vec<_>, _>>()
+    {
+        Ok(files) => action(&files),
+        Err(e) => {
+            eprintln!("dryn: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn command(args: &[String]) -> ExitCode {
     match args.split_first() {
         Some((cmd, _)) if cmd == "--version" || cmd == "-V" => {
             println!("dryn {VERSION}");
             ExitCode::SUCCESS
         }
-        Some((cmd, paths)) if cmd == "check" && !paths.is_empty() => check(paths),
-        Some((cmd, [path])) if cmd == "run" => run(path),
+        Some((cmd, [name])) if cmd == "new" => project::new(name),
+        Some((cmd, paths)) if cmd == "check" => with_entries(paths, check),
+        Some((cmd, paths)) if cmd == "run" && paths.len() <= 1 => {
+            with_entries(paths, |files| run(&files[0]))
+        }
+        Some((cmd, rest)) if cmd == "fmt" => project::fmt(rest),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
