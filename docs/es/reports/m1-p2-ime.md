@@ -1,8 +1,8 @@
-<!-- source: docs/reports/m1-p2-ime.md | hash: 399083aedc6d4ede -->
+<!-- source: docs/reports/m1-p2-ime.md | hash: 894d74c635ccdda0 -->
 
 # Informe M1: P2, campo de texto con IME (superado en parte)
 
-Estado: **probado a mano: la composición pasa; la conversión a kanji sin comprobar; el movimiento del cursor bidireccional falla.** Código: `prototypes/p2-ime/` (desechable).
+Estado: **probado a mano: la composición y la conversión a kanji pasan; el movimiento del cursor bidireccional falla.** Código: `prototypes/p2-ime/` (desechable).
 Crates: `cosmic-text` 0.19.0 (shaping, diseño bidireccional, emoji en color), `winit` 0.30.13 (ventana, eventos de IME),
 `softbuffer` 0.4.8, `unicode-segmentation`. Todas las licencias están en la lista permitida (confirmar con `cargo deny` antes de cerrar).
 
@@ -50,7 +50,7 @@ Prueba manual de Xarvox el 2026-12-22, Windows 10, IME japonés de Microsoft, m�
 |---|---|
 | Eventos de composición (japonés) | Correctos: `Enabled`, `Preedit` con cursor, `Commit`, `Disabled`, en orden. Kana compuesto y confirmado (にほんご, かな). Nada perdido ni duplicado en el registro |
 | Posición de la ventana de candidatos | Debajo del texto (visto por Xarvox) |
-| Conversión de kana a kanji (`Espacio`) | **No ejercitada**: el registro no tiene ningún texto en composición ni confirmado ya convertido |
+| Conversión de kana a kanji (`Espacio`) | Funciona: にほんご pasó a 日本語 en la composición y se confirmó (segunda ejecución) |
 | Emoji (panel de Windows) | Llega por el IME como `Preedit` y `Commit`, incluidas secuencias con unión de ancho cero |
 | Forma del árabe | Letras unidas (visto por Xarvox) |
 | Cursor con texto de derecha a izquierda | **Falla como se esperaba**: las flechas se mueven en sentido contrario en árabe, y a veces el cursor salta en el límite entre japonés y árabe |
@@ -58,6 +58,7 @@ Prueba manual de Xarvox el 2026-12-22, Windows 10, IME japonés de Microsoft, m�
 
 ## Hallazgos para el motor
 
+- El IME informa el segmento que se está convirtiendo como un rango de la composición (`cursor=(0, 9)`). El prototipo solo dibuja un cursor al inicio; `dryn-text` debe **resaltar ese segmento**.
 - `dryn-text` necesita **movimiento visual del cursor** para texto bidireccional. El orden lógico (por grafemas) usado aquí no es aceptable.
 - En modo japonés, `Espacio` sin composición confirma un espacio ideográfico (U+3000). Los widgets no deben tratar los eventos de la tecla `Espacio` como la única fuente de espacios.
 

@@ -1,6 +1,6 @@
 # M1 report: P2, text field with IME (partly passed)
 
-Status: **tested by hand: composition passes; kanji conversion unchecked; bidirectional cursor movement fails.** Code: `prototypes/p2-ime/` (disposable).
+Status: **tested by hand: composition and kanji conversion pass; bidirectional cursor movement fails.** Code: `prototypes/p2-ime/` (disposable).
 Crates: `cosmic-text` 0.19.0 (shaping, bidirectional layout, color emoji), `winit` 0.30.13 (window, IME events),
 `softbuffer` 0.4.8, `unicode-segmentation`. All licenses are on the allowed list (to confirm with `cargo deny` before closing).
 
@@ -48,7 +48,7 @@ Manual test by Xarvox on 2026-12-22, Windows 10, Microsoft Japanese IME, plus th
 |---|---|
 | Composition events (Japanese) | Correct: `Enabled`, `Preedit` with cursor, `Commit`, `Disabled`, in order. Kana composed and committed (にほんご, かな). Nothing lost or duplicated in the log |
 | Candidate window position | Below the text (seen by Xarvox) |
-| Kana to kanji conversion (`Space`) | **Not exercised**: the log has no converted preedit or commit |
+| Kana to kanji conversion (`Space`) | Works: にほんご became 日本語 in the preedit and was committed (second run) |
 | Emoji (Windows panel) | Arrives through the IME as `Preedit` and `Commit`, including zero-width-joiner sequences |
 | Arabic shaping | Letters joined (seen by Xarvox) |
 | Cursor with right-to-left text | **Fails as expected**: arrows move in the opposite direction in Arabic, and the cursor sometimes jumps at the Japanese to Arabic boundary |
@@ -56,6 +56,7 @@ Manual test by Xarvox on 2026-12-22, Windows 10, Microsoft Japanese IME, plus th
 
 ## Findings for the engine
 
+- The IME reports the segment being converted as a preedit range (`cursor=(0, 9)`). The prototype draws only a caret at its start; `dryn-text` must **highlight that segment**.
 - `dryn-text` needs **visual cursor movement** for bidirectional text. Logical (grapheme) order, as used here, is not acceptable.
 - In Japanese mode, `Space` with no composition commits an ideographic space (U+3000). Widgets must not treat `Space` key events as the only source of spaces.
 
