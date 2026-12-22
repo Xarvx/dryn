@@ -1,0 +1,29 @@
+## Basic DScript: the part of the language that milestone M2 covers.
+
+type Task:
+    pub title: Text
+    pub done = false
+
+enum Filter:
+    all
+    pending
+
+fn add(tasks: List[Task], title: Text) -> List[Task]:
+    var result = tasks
+    result.push(Task(title = title))
+    return result
+
+fn visible(task: Task, filter: Filter) -> Bool:
+    match filter:
+        all:
+            return true
+        pending:
+            return task.done == false
+
+var tasks: List[Task] = []
+tasks = add(tasks, "Write the lexer")
+tasks = add(tasks, "Write the parser")
+
+for task in tasks:
+    if visible(task, Filter.pending):
+        show("- {task.title}")
