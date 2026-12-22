@@ -1,12 +1,12 @@
 # M2 progress
 
-Date: 2026-12-22. Status: **in progress.**
+Date: 2026-12-22. Status: **ready to close.**
 
 ## Done
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 137 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 143 tests pass.
 
 `dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` and `ref type` with methods, `weak` fields, `drop`, optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
 
@@ -18,7 +18,11 @@ Compile-time cycle analysis (`dryn run` only warns about objects never freed), m
 
 `dryn run examples/library` is the demo: a small library in three files. Its output is checked by a test.
 
-Left, from `docs/roadmap.md`: round-trip tests between text and AST (they need code that writes an AST back as text).
+Everything `docs/roadmap.md` lists for M2 is in place, with the gap in the verifier described below. Closing the milestone is the project owner's call.
+
+## Text and tree
+
+`to_source` in `dryn-dscript` writes an AST back as text. Parsing it again gives the same AST, comments included; tests check every example and every pair of operators. It does **not** keep blank lines, redundant parentheses or how a literal was spelled, because the AST does not store them. Blocks (M6) must not rewrite a whole file this way, or the user's blank lines would be lost.
 
 Found while writing the demo:
 - Every type with private fields needs a `pub` function in its file to create it.

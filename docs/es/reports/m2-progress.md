@@ -1,14 +1,14 @@
-<!-- source: docs/reports/m2-progress.md | hash: 734039ae892dacfc -->
+<!-- source: docs/reports/m2-progress.md | hash: 74371ca1fc0b699e -->
 
 # Avance de M2
 
-Fecha: 2026-12-22. Estado: **en curso.**
+Fecha: 2026-12-22. Estado: **listo para cerrar.**
 
 ## Hecho
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 137 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 143 pruebas.
 
 `dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
@@ -20,7 +20,11 @@ El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no libe
 
 `dryn run examples/library` es la demo: una biblioteca pequeña en tres archivos. Una prueba comprueba su salida.
 
-Falta, según `docs/roadmap.md`: las pruebas de ida y vuelta entre texto y AST (necesitan código que vuelva a escribir un AST como texto).
+Todo lo que `docs/roadmap.md` pide para M2 está hecho, con el hueco del verificador descrito más abajo. Cerrar el hito lo decide el dueño del proyecto.
+
+## Texto y árbol
+
+`to_source`, en `dryn-dscript`, vuelve a escribir un AST como texto. Al analizarlo otra vez sale el mismo AST, comentarios incluidos; las pruebas lo comprueban con todos los ejemplos y con cada par de operadores. **No** conserva las líneas en blanco, los paréntesis innecesarios ni la forma en que se escribió un literal, porque el AST no los guarda. Los bloques (M6) no deben reescribir un archivo entero así, o se perderían las líneas en blanco del usuario.
 
 Lo que salió al escribir la demo:
 - Cada tipo con campos privados necesita una función `pub` en su archivo para crearlo.

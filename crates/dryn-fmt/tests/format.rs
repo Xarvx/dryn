@@ -65,3 +65,21 @@ fn literals_are_untouched() {
 fn syntax_errors_are_reported() {
     assert!(format("let = 1\n").is_err());
 }
+
+/// Code written from a tree (as blocks will do) is already in the official style.
+#[test]
+fn written_trees_are_already_formatted() {
+    let sources = [
+        include_str!("../../../examples/basics.ds"),
+        include_str!("../../../examples/errors.ds"),
+        include_str!("../../../examples/objects.ds"),
+        include_str!("../../../examples/library/src/main.ds"),
+        include_str!("../../../examples/library/src/desk.ds"),
+        include_str!("../../../examples/library/src/catalog.ds"),
+        "x = -a + (b - c) * d\nlet m = {1: [-1], 2: []}\nlet f = fn(a: Int, b = 2): a..b\nlet t = (1,)\n",
+    ];
+    for src in sources {
+        let written = dryn_dscript::to_source(&dryn_dscript::parse(src).unwrap());
+        assert_eq!(format(&written).unwrap(), written);
+    }
+}
