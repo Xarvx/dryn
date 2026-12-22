@@ -25,8 +25,16 @@ impl<M> fmt::Debug for Change<M> {
 #[derive(Debug, Clone)]
 pub(crate) enum Kind<M> {
     Text(String),
-    Button { label: String, message: M },
-    Field { value: String, change: Change<M> },
+    Button {
+        label: String,
+        message: M,
+    },
+    Field {
+        value: String,
+        change: Change<M>,
+        /// Whether it can have several lines.
+        multiline: bool,
+    },
     Group(Vec<Element<M>>),
 }
 
@@ -87,6 +95,16 @@ pub fn button<M>(label: impl Into<String>, message: M) -> Element<M> {
 /// A line of text to edit. It always shows `value`: `change` makes the message with the text
 /// after each edit, and the app decides whether to keep it.
 pub fn text_field<M>(value: impl Into<String>, change: impl Fn(&str) -> M + 'static) -> Element<M> {
+    field(value.into(), Change(Rc::new(change)), false)
+}
+
+/// Several lines of text to edit, that scroll when they do not fit. It works like
+/// [`text_field`].
+pub fn text_area<M>(value: impl Into<String>, change: impl Fn(&str) -> M + 'static) -> Element<M> {
+    field(value.into(), Change(Rc::new(change)), true)
+}
+
+fn field<M>(value: String, change: Change<M>, multiline: bool) -> Element<M> {
     let style = Style {
         padding: Edges {
             start: 12.0,
@@ -98,8 +116,9 @@ pub fn text_field<M>(value: impl Into<String>, change: impl Fn(&str) -> M + 'sta
     };
     let mut field = element(
         Kind::Field {
-            value: value.into(),
-            change: Change(Rc::new(change)),
+            value,
+            change,
+            multiline,
         },
         style,
     );

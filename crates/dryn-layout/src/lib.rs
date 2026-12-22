@@ -76,6 +76,8 @@ pub struct Style {
     pub height: Option<f32>,
     /// Share of the free space along the parent's axis.
     pub grow: f32,
+    /// Take all the space the parent has left, both along its axis and across it.
+    pub fill: bool,
 }
 
 impl Default for Style {
@@ -89,6 +91,7 @@ impl Default for Style {
             width: None,
             height: None,
             grow: 0.0,
+            fill: false,
         }
     }
 }
@@ -159,7 +162,12 @@ fn convert(style: &Style) -> taffy::Style {
             width: dimension(style.width),
             height: dimension(style.height),
         },
-        flex_grow: style.grow,
+        flex_grow: if style.fill {
+            style.grow.max(1.0)
+        } else {
+            style.grow
+        },
+        align_self: style.fill.then_some(AlignItems::STRETCH),
         ..taffy::Style::default()
     }
 }
@@ -299,5 +307,23 @@ mod tests {
             xs(row(Direction::RightToLeft)),
             [(0.0, 200.0), (165.0, 30.0), (135.0, 20.0)]
         );
+    }
+
+    #[test]
+    fn fill_takes_the_space_that_is_left() {
+        let mut filling = leaf(30.0);
+        filling.style.fill = true;
+        let root = Node {
+            style: Style {
+                align: Align::Center,
+                ..Style::default()
+            },
+            content: None,
+            children: vec![leaf(50.0), filling],
+        };
+        let direction = Direction::LeftToRight;
+        let areas = compute(&root, 200.0, 100.0, direction, |w, _| (*w, 12.0)).unwrap_or_default();
+        let sizes: Vec<_> = areas.iter().map(|a| (a.width, a.height)).collect();
+        assert_eq!(sizes, [(200.0, 100.0), (50.0, 12.0), (200.0, 88.0)]);
     }
 }

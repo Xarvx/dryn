@@ -6,17 +6,21 @@
 //! gives the same glyphs on every computer. Other scripts and fonts are still **\[Open\]**
 //! (`docs/render-spec.md`); a character the font does not have shows as a box.
 
+mod content;
 mod editor;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use cosmic_text::{
-    Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
+    Attrs, Buffer, CacheKey, Family, FontSystem, LayoutGlyph, Metrics, Shaping, SwashCache,
+    SwashContent, fontdb,
 };
 use dryn_core::GlyphImage;
-use unicode_segmentation::UnicodeSegmentation;
 
+use content::{Paragraph, Row};
+
+pub use content::Content;
 pub use editor::Editor;
 
 const NOTO_SANS: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
@@ -52,68 +56,22 @@ pub struct TextLayout {
     pub glyphs: Vec<PlacedGlyph>,
 }
 
-/// One line of text and the places where a cursor can be.
-#[derive(Debug, Clone, Default)]
-pub struct Line {
-    /// The text, shaped.
-    pub layout: TextLayout,
-    /// Every place for a cursor: its position in bytes and its distance from the left, in
-    /// text order.
-    stops: Vec<(usize, f32)>,
-    /// Bytes and left and right edges of each character.
-    cells: Vec<(usize, f32, f32)>,
-}
-
-impl Line {
-    /// Distance from the left of a cursor before byte `index`.
-    #[must_use]
-    pub fn x(&self, index: usize) -> f32 {
-        let after = self.stops.partition_point(|(i, _)| *i < index);
-        let stop = self.stops.get(after).or(self.stops.last());
-        stop.map_or(0.0, |(_, x)| *x)
-    }
-
-    /// The place for a cursor closest to `x`, in bytes.
-    #[must_use]
-    pub fn hit(&self, x: f32) -> usize {
-        let distance = |stop: &&(usize, f32)| (stop.1 - x).abs();
-        let closest = self
-            .stops
-            .iter()
-            .min_by(|a, b| distance(a).total_cmp(&distance(b)));
-        closest.map_or(0, |(i, _)| *i)
-    }
-
-    /// The left and right edges of the pieces that the bytes from `start` to `end` take. Text
-    /// of both directions can take several.
-    #[must_use]
-    pub fn spans(&self, start: usize, end: usize) -> Vec<(f32, f32)> {
-        let mut spans: Vec<(f32, f32)> = self
-            .cells
-            .iter()
-            .filter(|(i, _, _)| *i >= start && *i < end)
-            .map(|(_, left, right)| (*left, *right))
-            .collect();
-        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
-        spans.dedup_by(|next, last| {
-            let joined = next.0 <= last.1 + 0.5;
-            if joined {
-                last.1 = last.1.max(next.1);
-            }
-            joined
-        });
-        spans
-    }
-}
-
 /// A glyph picture and its offset from the pen position.
 type Cached = Option<(Arc<GlyphImage>, i32, i32)>;
+
+/// Size and width in bits, and whether rows end at the right.
+type Form = (u32, Option<u32>, bool);
+
+/// Paragraphs that are laid out, and the last frame that used each one.
+type Paragraphs = HashMap<Form, HashMap<Box<str>, (Arc<Paragraph>, u64)>>;
 
 /// Shapes text and draws its glyphs.
 pub struct TextEngine {
     fonts: FontSystem,
     rasterizer: SwashCache,
     cache: HashMap<CacheKey, Cached>,
+    paragraphs: Paragraphs,
+    frame: u64,
 }
 
 impl TextEngine {
@@ -127,6 +85,8 @@ impl TextEngine {
             fonts: FontSystem::new_with_locale_and_db("en-US".to_owned(), database),
             rasterizer: SwashCache::new(),
             cache: HashMap::new(),
+            paragraphs: HashMap::new(),
+            frame: 0,
         }
     }
 
@@ -144,8 +104,68 @@ impl TextEngine {
         (size * LINE_HEIGHT).ceil()
     }
 
-    /// Lays out `text` in one line, to edit it. Line breaks show as spaces.
-    pub fn line(&mut self, text: &str, size: f32) -> Line {
+    /// Lays out `text` to edit it at `size` pixels.
+    ///
+    /// With a `width` its rows are broken there, and each line break starts a new one. Without
+    /// it there is one row, and line breaks show as spaces. `from_end` puts the rows at the
+    /// right of the width, for apps that read from there.
+    ///
+    /// Paragraphs that did not change since the last frame are not laid out again.
+    pub fn content(
+        &mut self,
+        text: &str,
+        size: f32,
+        width: Option<f32>,
+        from_end: bool,
+    ) -> Content {
+        let mut content = Content::new(Self::line_height(size));
+        let bits = (size.to_bits(), width.map(f32::to_bits), from_end);
+        let mut start = 0;
+        loop {
+            let rest = text.get(start..).unwrap_or_default();
+            let end = width.and_then(|_| rest.find(['\n', '\r']));
+            let line = end.map_or(rest, |end| &rest[..end]);
+            let known = self
+                .paragraphs
+                .get_mut(&bits)
+                .and_then(|all| all.get_mut(line));
+            let paragraph = if let Some((paragraph, frame)) = known {
+                *frame = self.frame;
+                Arc::clone(paragraph)
+            } else {
+                let paragraph = Arc::new(self.paragraph(line, size, width, from_end));
+                let all = self.paragraphs.entry(bits).or_default();
+                all.insert(line.into(), (Arc::clone(&paragraph), self.frame));
+                paragraph
+            };
+            content.push(start, paragraph);
+            let Some(end) = end else { return content };
+            let line_break = if rest[end..].starts_with("\r\n") {
+                2
+            } else {
+                1
+            };
+            start += end + line_break;
+        }
+    }
+
+    /// Forgets the paragraphs that were not used since the last call.
+    pub fn end_frame(&mut self) {
+        let frame = self.frame;
+        self.paragraphs.retain(|_, all| {
+            all.retain(|_, (_, used)| *used == frame);
+            !all.is_empty()
+        });
+        self.frame += 1;
+    }
+
+    fn paragraph(
+        &mut self,
+        text: &str,
+        size: f32,
+        width: Option<f32>,
+        from_end: bool,
+    ) -> Paragraph {
         // Each one becomes a space with the same number of bytes, so positions do not change.
         let flat: String = text
             .chars()
@@ -156,47 +176,18 @@ impl TextEngine {
                 (true, _) => '\u{2003}',
             })
             .collect();
-        let Some(buffer) = self.shape(&flat, size, None) else {
-            return Line::default();
-        };
-        let mut line = Line {
-            layout: self.place(&buffer),
-            ..Line::default()
-        };
-        let mut end = 0.0;
-        for run in buffer.layout_runs().take(1) {
-            // Several glyphs can draw one character: join them first.
-            let mut clusters: Vec<(usize, usize, f32, f32, bool)> = Vec::new();
-            for g in run.glyphs {
-                let (left, right) = (g.x, g.x + g.w);
-                match clusters.last_mut() {
-                    Some(last) if last.0 == g.start => last.3 = last.3.max(right),
-                    _ => clusters.push((g.start, g.end, left, right, g.level.is_rtl())),
-                }
-            }
-            clusters.sort_by_key(|c| c.0);
-            for (start, stop, left, right, rtl) in clusters {
-                // One glyph can draw several characters, such as `fi`: share its width.
-                let letters: Vec<usize> = flat.get(start..stop).map_or_else(Vec::new, |piece| {
-                    piece.grapheme_indices(true).map(|(i, _)| i).collect()
-                });
-                #[allow(clippy::cast_precision_loss)] // A handful of letters.
-                let width = (right - left) / letters.len().max(1) as f32;
-                let mut edge = if rtl { right } else { left };
-                for i in letters {
-                    let next = if rtl { edge - width } else { edge + width };
-                    line.stops.push((start + i, edge));
-                    line.cells.push((start + i, edge.min(next), edge.max(next)));
-                    edge = next;
-                }
-                end = edge;
+        let mut rows = Vec::new();
+        if let Some(buffer) = self.shape(&flat, size, width) {
+            for run in buffer.layout_runs() {
+                let mut row = Row::new(&flat, run.glyphs);
+                #[allow(clippy::cast_possible_truncation)] // Positions are small numbers.
+                let baseline = (run.line_y - run.line_top).round() as i32;
+                let glyphs = run.glyphs.iter();
+                row.glyphs = glyphs.filter_map(|g| self.glyph(g, baseline)).collect();
+                rows.push(row);
             }
         }
-        // A character split over several glyphs has places inside that are not real.
-        let real: Vec<usize> = flat.grapheme_indices(true).map(|(i, _)| i).collect();
-        line.stops.retain(|(i, _)| real.binary_search(i).is_ok());
-        line.stops.push((flat.len(), end));
-        line
+        Paragraph::new(&flat, rows, width.filter(|_| from_end))
     }
 
     /// `None` for a size that is not between 0 and 1024.
@@ -224,22 +215,26 @@ impl TextEngine {
             #[allow(clippy::cast_possible_truncation)] // Positions are small numbers.
             let baseline = run.line_y.round() as i32;
             for glyph in run.glyphs {
-                let physical = glyph.physical((0.0, 0.0), 1.0);
-                let (fonts, rasterizer) = (&mut self.fonts, &mut self.rasterizer);
-                let cached = self
-                    .cache
-                    .entry(physical.cache_key)
-                    .or_insert_with(|| rasterize(fonts, rasterizer, physical.cache_key));
-                if let Some((image, left, top)) = cached {
-                    layout.glyphs.push(PlacedGlyph {
-                        x: physical.x + *left,
-                        y: baseline + physical.y - *top,
-                        image: Arc::clone(image),
-                    });
-                }
+                layout.glyphs.extend(self.glyph(glyph, baseline));
             }
         }
         layout
+    }
+
+    /// The picture of a glyph, or nothing for a space.
+    fn glyph(&mut self, glyph: &LayoutGlyph, baseline: i32) -> Option<PlacedGlyph> {
+        let physical = glyph.physical((0.0, 0.0), 1.0);
+        let (fonts, rasterizer) = (&mut self.fonts, &mut self.rasterizer);
+        let cached = self
+            .cache
+            .entry(physical.cache_key)
+            .or_insert_with(|| rasterize(fonts, rasterizer, physical.cache_key));
+        let (image, left, top) = cached.as_ref()?;
+        Some(PlacedGlyph {
+            x: physical.x + left,
+            y: baseline + physical.y - top,
+            image: Arc::clone(image),
+        })
     }
 }
 

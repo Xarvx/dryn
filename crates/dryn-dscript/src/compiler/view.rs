@@ -17,8 +17,8 @@ use crate::error::Diagnostic;
 
 /// Widgets of the design (section 11 of `docs/render-spec.md`) that arrive later.
 const LATER_WIDGETS: &[&str] = &[
-    "Image", "Icon", "TextArea", "Checkbox", "Switch", "Slider", "Radio", "Stack", "Scroll",
-    "Spacer", "Box", "Grid", "Wrap", "List", "Spinner",
+    "Image", "Icon", "Checkbox", "Switch", "Slider", "Radio", "Stack", "Scroll", "Spacer", "Box",
+    "Grid", "Wrap", "List", "Spinner",
 ];
 
 /// Properties of the design (sections 6 and 7 of `docs/render-spec.md`) that arrive later.
@@ -44,16 +44,19 @@ const LATER_PROPERTIES: &[&str] = &[
 enum Accepts {
     Number,
     Text,
+    Bool,
     /// One of these names.
     Name(&'static [&'static str]),
 }
 
 fn property(widget: Widget, name: &str) -> Option<(Property, Accepts)> {
     let group = matches!(widget, Widget::Row | Widget::Column);
+    let field = matches!(widget, Widget::TextField | Widget::TextArea);
     Some(match name {
-        "value" if widget == Widget::TextField => (Property::Value, Accepts::Text),
-        "label" if widget == Widget::TextField => (Property::Label, Accepts::Text),
-        "placeholder" if widget == Widget::TextField => (Property::Placeholder, Accepts::Text),
+        "fill" if widget == Widget::TextArea => (Property::Fill, Accepts::Bool),
+        "value" if field => (Property::Value, Accepts::Text),
+        "label" if field => (Property::Label, Accepts::Text),
+        "placeholder" if field => (Property::Placeholder, Accepts::Text),
         "padding" => (Property::Padding, Accepts::Number),
         "width" => (Property::Width, Accepts::Number),
         "height" => (Property::Height, Accepts::Number),
@@ -247,6 +250,16 @@ impl<'a> Tables<'a> {
         Ok(())
     }
 
+    fn warn_no_label(&mut self, pos: Pos, name: &str) {
+        let warning = Diagnostic {
+            code: "W0002",
+            pos,
+            message: format!("a screen reader cannot say what this `{name}` is for"),
+            help: Some("add its name: `label = \"Name\"`"),
+        };
+        self.warnings.push((self.current, warning));
+    }
+
     pub(super) fn widget(
         &mut self,
         b: &mut Body,
@@ -260,6 +273,7 @@ impl<'a> Tables<'a> {
             "Text" => Widget::Text,
             "Button" => Widget::Button,
             "TextField" => Widget::TextField,
+            "TextArea" => Widget::TextArea,
             "Row" => Widget::Row,
             "Column" => Widget::Column,
             _ if LATER_WIDGETS.contains(&name) => {
@@ -274,14 +288,14 @@ impl<'a> Tables<'a> {
         };
         let group = matches!(widget, Widget::Row | Widget::Column);
         b.emit(Instr::Open { widget });
-        let field = widget == Widget::TextField;
+        let field = matches!(widget, Widget::TextField | Widget::TextArea);
         match value {
             Some(value) if field => {
-                let message = "`TextField` takes its text by name";
+                let message = format!("`{name}` takes its text by name");
                 return error(value.pos, "E0401", message, Some("write `value = text`"));
             }
             None if field && !properties.iter().any(|p| p.name == "value") => {
-                let message = "`TextField` needs the text it edits";
+                let message = format!("`{name}` needs the text it edits");
                 return error(pos, "E0401", message, Some("write `value = text`"));
             }
             Some(value) if group => {
@@ -302,13 +316,7 @@ impl<'a> Tables<'a> {
             self.property(b, name, widget, p)?;
         }
         if field && !properties.iter().any(|p| p.name == "label") {
-            let warning = Diagnostic {
-                code: "W0002",
-                pos,
-                message: "a screen reader cannot say what this `TextField` is for".to_owned(),
-                help: Some("add its name: `label = \"Name\"`"),
-            };
-            self.warnings.push((self.current, warning));
+            self.warn_no_label(pos, name);
         }
         let mut events: Vec<&str> = Vec::new();
         let mark = b.next;
@@ -326,7 +334,7 @@ impl<'a> Tables<'a> {
                     events.push(event);
                     let trigger = match (widget, event.as_str()) {
                         (Widget::Button, "click") => Trigger::Click,
-                        (Widget::TextField, "change") => Trigger::Change,
+                        (Widget::TextField | Widget::TextArea, "change") => Trigger::Change,
                         _ => {
                             let message = format!("`{name}` has no event `{event}` yet");
                             return error(stmt.pos, "E0402", message, None);
@@ -483,6 +491,14 @@ impl<'a> Tables<'a> {
                     return error(p.value.pos, "E0401", message, None);
                 };
                 let src = self.constant(b, p.pos, Constant::Text(word.to_owned()))?;
+                b.emit(Instr::Property { property, src });
+            }
+            Accepts::Bool => {
+                let (src, ty) = self.expr(b, &p.value, Some(&Ty::Bool))?;
+                if ty != Ty::Bool {
+                    let message = format!("expected Bool, found {}", self.name_of(&ty));
+                    return error(p.value.pos, "E0203", message, None);
+                }
                 b.emit(Instr::Property { property, src });
             }
             Accepts::Number => {

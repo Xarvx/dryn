@@ -7,7 +7,9 @@ use std::io::Write;
 use dryn_core::Event;
 use dryn_platform::TextCursor;
 use dryn_render::DrawList;
-use dryn_ui::{Align, Edges, Element, Semantic, Ui, button, column, row, text, text_field};
+use dryn_ui::{
+    Align, Edges, Element, Semantic, Ui, button, column, row, text, text_area, text_field,
+};
 use dryn_vm::{
     Handler, Node, Program, Property, Report, RuntimeError, Session, Trigger, Value, Widget,
 };
@@ -98,12 +100,17 @@ fn element(node: &Node) -> Element<Message> {
     let mut made = match node.widget {
         Widget::Text => text(label),
         Widget::Button => button(label, handler(Trigger::Click).map(|h| (h, None))),
-        Widget::TextField => {
+        Widget::TextField | Widget::TextArea => {
             let change = handler(Trigger::Change);
-            text_field(label, move |new: &str| {
+            let send = move |new: &str| {
                 let change = change.clone()?;
                 Some((change, Some(new.to_owned())))
-            })
+            };
+            if node.widget == Widget::TextArea {
+                text_area(label, send)
+            } else {
+                text_field(label, send)
+            }
         }
         Widget::Row => row(children),
         Widget::Column => column(children),
@@ -129,6 +136,7 @@ fn element(node: &Node) -> Element<Message> {
             Property::Width => made.layout(|s| s.width = Some(number(value))),
             Property::Height => made.layout(|s| s.height = Some(number(value))),
             Property::Grow => made.layout(|s| s.grow = number(value)),
+            Property::Fill => made.layout(|s| s.fill = matches!(value, Value::Bool(true))),
             Property::Align => made.layout(|s| s.align = align(value)),
             Property::Justify => made.layout(|s| s.justify = align(value)),
         };

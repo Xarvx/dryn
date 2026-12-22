@@ -630,6 +630,7 @@ TextField value = name label = "Name" placeholder = "Your name":
 - `value` is the text it shows. Each edit runs `on change` with the new text.
 - `label` is its name for screen readers. It does not show. Without it, the compiler gives the warning `W0002`.
 - `placeholder` is the hint it shows while it is empty. It does not replace `label`.
+- `TextArea` is the same with several lines. `fill = true` takes the space that is left.
 
 ### Properties and derived data
 

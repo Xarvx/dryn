@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 5c062e89aa9d8b12 -->
+<!-- source: docs/reports/m3-progress.md | hash: 8393aa4938070646 -->
 
 # Avance de M3
 
@@ -10,9 +10,9 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - `dryn-text`: da forma, parte líneas y mide texto con la Noto Sans incluida (OFL, con la licencia junto a la fuente). Los dos modos dibujan las letras; la GPU las guarda en una textura.
 - `dryn-layout`: filas y columnas sobre `taffy`, con `start` y `end`, invertidas para derecha a izquierda.
 - `dryn-ui`: `text`, `button`, `row` y `column`; estado y mensajes; clics, resaltado, foco de teclado (Tab, Mayús+Tab, Enter, Espacio) y un árbol semántico con `lang`.
-- DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Propiedades: `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Propiedades: `fill`, `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando hay un componente. En un proyecto lee `entry` y `name` de `dryn.toml`.
-- Edición de texto, una línea: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo, y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
+- Edición de texto, de una o varias líneas: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo (también con la rueda), y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
@@ -23,6 +23,8 @@ cargo run --release -p dryn-cli -- run examples/counter.ds
 Varios contadores, cada uno un componente con su propio estado: `cargo run --release -p dryn-cli -- run examples/counters`.
 
 Una lista de tareas, con un campo de texto: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
+
+Un lugar para escribir, todavía sin archivos: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
 
 El mismo contador escrito en Rust es `cargo run --release -p dryn-ui --example counter`; añade `-- --cpu` para dibujar con la CPU.
 
@@ -38,8 +40,10 @@ El mismo contador escrito en Rust es `cargo run --release -p dryn-ui --example c
 - Si `name` tiene varios idiomas, el título usa el `default` de `[i18n]`.
 - `TextField value = text:` siempre muestra `value`. Cada edición ejecuta `on change new:`, y el texto solo se queda si la app lo guarda, como en el ejemplo del Bloc de notas de la especificación. `value` es obligatorio.
 - `on change:` puede omitir el nombre del valor nuevo.
-- Los saltos de línea pegados se vuelven espacios.
-- Tab selecciona todo el texto de un campo. Enter todavía no hace nada en él.
+- En un `TextField`, los saltos de línea pegados se vuelven espacios, Tab selecciona todo el texto y Enter todavía no hace nada.
+- En un `TextArea`, Enter empieza una línea. Tab pasa al siguiente widget en vez de escribir una tabulación, para que el teclado siempre pueda salir.
+- `fill = true` ocupa el espacio que queda a lo largo del padre y todo el que hay a lo ancho. Solo existe en `TextArea`. Sin él ni `height`, un `TextArea` muestra cuatro filas.
+- Cada paso de la rueda mueve 60 píxeles lógicos.
 - El cursor de texto no parpadea, así que una app en reposo no dibuja nada.
 - Izquierda y Derecha siguen el orden del texto, no el visual, en texto bidireccional (`docs/render-spec.md` tiene el orden visual como propuesta).
 - Una vista tiene un solo widget arriba del todo (`E0404`).
@@ -69,6 +73,8 @@ El Contador en DScript, probado también con clics y teclas en una ventana real 
 
 La lista de tareas, en una ventana real de 800 x 600 con teclas y clics enviados: 136 MB con la GPU (118 privados) y 0 ms de CPU en 5 s con el cursor en el campo. Una ejecución. `dryn.exe` ocupa 11,6 MB (11,0 MiB).
 
+Escribir en un `TextArea` con 5.000 líneas (270 KB), 100 teclas: 1,1 y 7,2 ms de CPU por tecla, en dos ejecuciones. Solo se recalcula el párrafo que cambia. Esa ventana usa de 158 a 159 MB, por encima de la meta de 150 MB para una app vacía. `dryn.exe` sigue en 11,6 MB.
+
 ## Biblioteca del portapapeles
 
 Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No está en el registro 0017 y espera aprobación. La alternativa es código propio para cada sistema, con `unsafe`. En Windows añade dos bibliotecas pequeñas (`clipboard-win` y `error-code`, BSL-1.0).
@@ -79,8 +85,8 @@ Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No
 
 ## Sin hacer
 
-`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `TextArea`, `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
+`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
 
-En un campo de texto: doble clic, Mayús y clic, y el menú contextual. El portapapeles del sistema, los atajos con Control y un método de entrada real **no** se han probado en la ventana nueva: las pruebas los cubren solo sin el sistema.
+En un campo de texto: arrastrar la barra de desplazamiento, que solo muestra la posición; doble clic, Mayús y clic, y el menú contextual. El portapapeles del sistema, los atajos con Control y un método de entrada real **no** se han probado en la ventana nueva: las pruebas los cubren solo sin el sistema.
 
 `dryn export` tendrá que incluir la licencia de la fuente. El paso a la CPU cuando la GPU falla **en marcha** está escrito pero no se ha probado.

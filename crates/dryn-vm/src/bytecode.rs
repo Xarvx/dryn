@@ -340,6 +340,8 @@ pub enum Widget {
     Button,
     /// A line of text to edit.
     TextField,
+    /// Several lines of text to edit.
+    TextArea,
     /// Children side by side.
     Row,
     /// Children top to bottom.
@@ -367,6 +369,8 @@ pub enum Property {
     Height,
     /// Share of the free space.
     Grow,
+    /// Whether it takes all the space that is left.
+    Fill,
     /// Placement of the children across the axis, by name.
     Align,
     /// Placement of the children along the axis, by name.

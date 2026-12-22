@@ -1,0 +1,12 @@
+# A place to write. Opening and saving files arrives later.
+
+pub component Notes:
+    state text = ""
+
+    view:
+        Column gap = 12 padding = 16:
+            Row gap = 8:
+                Button "Nueva" lang = "es":
+                    on click: text = ""
+            TextArea value = text label = "Nota" placeholder = "Escribe aquí" fill = true lang = "es":
+                on change new: text = new

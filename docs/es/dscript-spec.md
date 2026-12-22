@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: eeaac8113c94e7b5 -->
+<!-- source: docs/dscript-spec.md | hash: 54dbe11a8b04a9e9 -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -632,6 +632,7 @@ TextField value = name label = "Name" placeholder = "Your name":
 - `value` es el texto que muestra. Cada edición ejecuta `on change` con el texto nuevo.
 - `label` es su nombre para los lectores de pantalla. No se ve. Sin él, el compilador da el aviso `W0002`.
 - `placeholder` es la pista que muestra mientras está vacío. No sustituye a `label`.
+- `TextArea` es igual, con varias líneas. `fill = true` ocupa el espacio que queda.
 
 ### Propiedades y datos derivados
 

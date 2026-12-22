@@ -26,6 +26,18 @@ pub enum Move {
     WordLeft,
     /// The start of the next word.
     WordRight,
+    /// The row above.
+    Up,
+    /// The row below.
+    Down,
+    /// As many rows above as fit on the screen.
+    PageUp,
+    /// As many rows below as fit on the screen.
+    PageDown,
+    /// The start of this row.
+    LineStart,
+    /// The end of this row.
+    LineEnd,
     /// The start of the text.
     Start,
     /// The end of the text.
@@ -48,6 +60,9 @@ pub enum Event {
     PointerPressed,
     /// The main button came up.
     PointerReleased,
+    /// The wheel turned: move what is under the pointer this many pixels towards its end, or
+    /// towards its start if negative.
+    Scroll(f32),
     /// A key went down.
     Key(Key),
     /// Text was typed, or an input method finished composing it.

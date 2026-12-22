@@ -8,9 +8,9 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
 - `dryn-layout`: rows and columns over `taffy`, with `start` and `end`, mirrored for right-to-left.
 - `dryn-ui`: `text`, `button`, `row` and `column`; state and messages; clicks, hover, keyboard focus (Tab, Shift+Tab, Enter, Space) and a semantic tree with `lang`.
-- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Properties: `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Properties: `fill`, `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
-- Text editing, one line: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text, and text being composed by an input method, with the part being converted underlined thicker.
+- Text editing, of one line or several: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text (also with the wheel), and text being composed by an input method, with the part being converted underlined thicker.
 - `dryn-render`: clipping to a rectangle, on both backends.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
@@ -21,6 +21,8 @@ cargo run --release -p dryn-cli -- run examples/counter.ds
 Several counters, each one a component with its own state: `cargo run --release -p dryn-cli -- run examples/counters`.
 
 A list of tasks, with a text field: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
+
+A place to write, without files yet: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
 
 The same counter written in Rust is `cargo run --release -p dryn-ui --example counter`; add `-- --cpu` to draw on the CPU.
 
@@ -36,8 +38,10 @@ The same counter written in Rust is `cargo run --release -p dryn-ui --example co
 - If `name` has several languages, the title uses `default` of `[i18n]`.
 - `TextField value = text:` always shows `value`. Each edit runs `on change new:`, and the text only stays if the app keeps it, as in the Notepad example of the specification. `value` is required.
 - `on change:` may leave out the name of the new value.
-- Pasted line breaks become spaces.
-- Tab selects the whole text of a field. Enter does nothing in it yet.
+- In a `TextField`, pasted line breaks become spaces, Tab selects the whole text, and Enter does nothing yet.
+- In a `TextArea`, Enter starts a line. Tab moves to the next widget instead of writing a tab, so the keyboard can always leave.
+- `fill = true` takes the space left along the parent and all of it across. It only exists in `TextArea`. Without it or a `height`, a `TextArea` shows four rows.
+- Each step of the wheel moves 60 logical pixels.
 - The text cursor does not blink, so an idle app draws nothing.
 - Left and Right follow the order of the text, not the visual one, in bidirectional text (`docs/render-spec.md` has the visual order as a proposal).
 - A view has one widget at the top (`E0404`).
@@ -67,6 +71,8 @@ The Counter in DScript, also driven with clicks and keys in a real 800 x 600 win
 
 The list of tasks, in a real 800 x 600 window with keys and clicks sent to it: 136 MB with the GPU (118 private) and 0 ms of CPU in 5 s with the cursor in the field. One run. `dryn.exe` is 11.6 MB (11.0 MiB).
 
+Writing in a `TextArea` with 5,000 lines (270 KB), 100 keys: 1.1 and 7.2 ms of CPU for each key, in two runs. Only the paragraph that changes is laid out again. That window uses 158 to 159 MB, over the goal of 150 MB for an empty app. `dryn.exe` is still 11.6 MB.
+
 ## Clipboard library
 
 Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It is not in record 0017 and waits for approval. The alternative is our own code for each system, with `unsafe`. On Windows it adds two small libraries (`clipboard-win` and `error-code`, BSL-1.0).
@@ -77,8 +83,8 @@ Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It i
 
 ## Not done
 
-`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextArea`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
+`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
 
-In a text field: double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
+In a text field: dragging the scroll bar, which only shows the position; double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
 
 `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.

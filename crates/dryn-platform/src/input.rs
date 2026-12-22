@@ -3,8 +3,11 @@
 //! What the keyboard, the pointer and the input methods mean for the widgets.
 
 use dryn_core::{Event, Key, Move};
-use winit::event::{ElementState, Ime, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{Key as WinitKey, KeyCode, ModifiersState, NamedKey, PhysicalKey};
+
+/// What one step of the wheel moves, in logical pixels.
+const WHEEL_STEP: f32 = 60.0;
 
 /// What to do on a window event.
 #[derive(Debug, Clone, PartialEq)]
@@ -16,7 +19,8 @@ pub(crate) enum Input {
 }
 
 /// The input that a window event means, if any.
-pub(crate) fn input(event: &WindowEvent, modifiers: ModifiersState) -> Option<Input> {
+/// Positions and sizes are in physical pixels, `scale` for each logical one.
+pub(crate) fn input(event: &WindowEvent, modifiers: ModifiersState, scale: f32) -> Option<Input> {
     let event = match event {
         #[allow(clippy::cast_possible_truncation)] // Window positions are small.
         WindowEvent::CursorMoved { position, .. } => Event::PointerMoved {
@@ -32,6 +36,11 @@ pub(crate) fn input(event: &WindowEvent, modifiers: ModifiersState) -> Option<In
             ElementState::Pressed => Event::PointerPressed,
             ElementState::Released => Event::PointerReleased,
         },
+        #[allow(clippy::cast_possible_truncation)] // Window sizes are small.
+        WindowEvent::MouseWheel { delta, .. } => Event::Scroll(match delta {
+            MouseScrollDelta::LineDelta(_, y) => -y * WHEEL_STEP * scale,
+            MouseScrollDelta::PixelDelta(by) => -by.y as f32,
+        }),
         WindowEvent::Ime(ime) => match ime {
             Ime::Preedit(text, part) => Event::Compose {
                 text: text.clone(),
@@ -114,15 +123,20 @@ fn key(
     let event = match named {
         Some(NamedKey::ArrowLeft) => caret(pick(Move::Left, Move::WordLeft)),
         Some(NamedKey::ArrowRight) => caret(pick(Move::Right, Move::WordRight)),
-        Some(NamedKey::Home) => caret(Move::Start),
-        Some(NamedKey::End) => caret(Move::End),
+        Some(NamedKey::Home) => caret(pick(Move::LineStart, Move::Start)),
+        Some(NamedKey::End) => caret(pick(Move::LineEnd, Move::End)),
+        Some(NamedKey::ArrowUp) => caret(Move::Up),
+        Some(NamedKey::ArrowDown) => caret(Move::Down),
+        Some(NamedKey::PageUp) => caret(Move::PageUp),
+        Some(NamedKey::PageDown) => caret(Move::PageDown),
         Some(NamedKey::Backspace) => Event::Erase(pick(Move::Left, Move::WordLeft)),
         Some(NamedKey::Delete) => Event::Erase(pick(Move::Right, Move::WordRight)),
         Some(NamedKey::Tab) if !repeat && plain => {
             Event::Key(if shift { Key::BackTab } else { Key::Tab })
         }
-        Some(NamedKey::Enter) if !repeat => Event::Key(Key::Enter),
-        // Held down, it writes more spaces but does not press a button again.
+        // Held down, they write more lines or spaces but do not press a button again.
+        Some(NamedKey::Enter) if repeat => Event::Text("\n".to_owned()),
+        Some(NamedKey::Enter) => Event::Key(Key::Enter),
         Some(NamedKey::Space) if plain && repeat => Event::Text(" ".to_owned()),
         Some(NamedKey::Space) if plain => Event::Key(Key::Space),
         Some(_) => return None,
@@ -198,7 +212,12 @@ mod tests {
             event(Event::Erase(Move::Right))
         );
         assert_eq!(named(NamedKey::Space, true, none), text(" "));
-        assert_eq!(named(NamedKey::Enter, true, none), None);
+        assert_eq!(named(NamedKey::Enter, true, none), text("\n"));
+        let end = Event::Caret {
+            to: Move::End,
+            select: false,
+        };
+        assert_eq!(named(NamedKey::End, false, control), event(end));
         assert_eq!(named(NamedKey::Tab, false, alt), None);
     }
 }

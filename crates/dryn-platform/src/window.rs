@@ -264,8 +264,8 @@ where
         match event {
             Event::PointerMoved { x, y } => self.pointer = Some((x, y)),
             // The system does not repeat a position that did not change, even after the
-            // pointer left: say where it is before each press.
-            Event::PointerPressed => {
+            // pointer left: say where it is before each press and turn of the wheel.
+            Event::PointerPressed | Event::Scroll(_) => {
                 if let Some((x, y)) = self.pointer {
                     changed = self.app.event(Event::PointerMoved { x, y });
                 }
@@ -318,7 +318,12 @@ where
             }
             WindowEvent::ModifiersChanged(modifiers) => self.modifiers = modifiers.state(),
             other => {
-                let Some(event) = input(&other, self.modifiers) else {
+                #[allow(clippy::cast_possible_truncation)] // Scale factors are small numbers.
+                let scale = self
+                    .window
+                    .as_ref()
+                    .map_or(1.0, |w| w.scale_factor() as f32);
+                let Some(event) = input(&other, self.modifiers, scale) else {
                     return;
                 };
                 let changed = self.send(event);

@@ -556,6 +556,13 @@ fn mistakes_with_fields_have_codes() {
         ("Text s label = s", "E0401"),
         ("Button s placeholder = s", "E0401"),
         ("TextField", "E0401"),
+        (
+            "TextArea value = s fill = true:\n    on change v: s = v",
+            "none",
+        ),
+        ("TextArea value = s fill = 1", "E0203"),
+        ("TextField value = s fill = true", "E0401"),
+        ("TextArea s", "E0401"),
         ("TextField s", "E0401"),
         ("TextField value = 1", "E0203"),
         ("Button \"a\" value = s", "E0401"),
@@ -594,4 +601,28 @@ fn a_field_without_a_label_is_a_warning() {
         warning.to_string().starts_with("warning[W0002] 5:"),
         "{warning}"
     );
+}
+
+#[test]
+fn the_notes_example_keeps_several_lines() {
+    let mut out = Vec::new();
+    let mut app = start(include_str!("../../../examples/notes.ds"), &mut out);
+    app.event(Event::Key(Key::BackTab));
+    write(&mut app, "uno");
+    app.event(Event::Key(Key::Enter));
+    write(&mut app, "dos");
+    let area = |app: &ProgramApp<'_>| {
+        let area = app.semantics().iter().find(|s| s.value.is_some()).unwrap();
+        (
+            area.value.clone().unwrap(),
+            area.name.clone(),
+            area.area.height,
+        )
+    };
+    let (value, name, height) = area(&app);
+    assert_eq!((value.as_str(), name.as_str()), ("uno\ndos", "Nota"));
+    assert!(height > 250.0, "{height}");
+    click(&mut app, "Nueva");
+    assert_eq!(area(&app).0, "");
+    assert_eq!(app.finish().unwrap().leaks, []);
 }

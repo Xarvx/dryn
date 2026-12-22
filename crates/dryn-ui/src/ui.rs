@@ -2,10 +2,13 @@
 
 //! Draws the widgets of a state and answers to events.
 
+use std::ops::Range;
+use std::sync::Arc;
+
 use dryn_core::{Event, Key, Move};
 use dryn_layout::{Area, Direction, Node, Style, compute};
 use dryn_render::{Clip, Color, DrawList, Glyph, Item, RoundRect};
-use dryn_text::{Editor, PlacedGlyph, TextEngine};
+use dryn_text::{Content, Editor, PlacedGlyph, TextEngine};
 
 use crate::element::{ACCENT, Change, Element, Kind};
 
@@ -18,6 +21,11 @@ const FOCUSED_EDGE: f32 = 2.0;
 const EDGE_COLOR: Color = Color::rgb(156, 163, 175);
 /// Width of a text field that nothing else sizes.
 const FIELD_WIDTH: f32 = 200.0;
+/// Rows of a text area that nothing else sizes.
+const AREA_ROWS: f32 = 4.0;
+/// Width and shortest length of the bar that shows how far a text has moved.
+const BAR: f32 = 4.0;
+const SHORTEST_BAR: f32 = 24.0;
 /// Width of the text cursor.
 const CARET: f32 = 1.5;
 /// Dark enough to read on white.
@@ -33,6 +41,8 @@ pub enum Role {
     Button,
     /// A line of text to edit.
     TextField,
+    /// Several lines of text to edit.
+    TextArea,
 }
 
 /// One entry of the semantic tree, in reading order.
@@ -58,8 +68,8 @@ pub struct Semantic {
 struct Words {
     text: String,
     size: f32,
-    /// Set for a field, whose text does not change its size.
-    field_width: Option<f32>,
+    /// Width and rows of a field, whose text does not change its size.
+    field: Option<(f32, f32)>,
 }
 
 /// What a widget does with the pointer and the keyboard.
@@ -69,8 +79,13 @@ enum Action<M> {
         value: String,
         /// Font size, in physical pixels.
         size: f32,
-        /// Where the text goes.
+        /// Where the text shows.
         inner: Area,
+        /// Where the text begins, which can be outside if it has moved.
+        origin: (f32, f32),
+        multiline: bool,
+        /// How far it can move down.
+        overflow: f32,
         change: Change<M>,
     },
 }
@@ -93,8 +108,12 @@ struct Editing {
     editor: Editor,
     /// Text that an input method has not finished, and the part it is converting.
     compose: Option<(String, Option<(usize, usize)>)>,
-    /// How far the text has moved to the left to show the cursor.
+    /// How far one line of text has moved to the left to show the cursor.
     scroll: f32,
+    /// The text must move to show the cursor.
+    follow: bool,
+    /// Where the cursor wants to be when it changes row, from the left of the text.
+    goal: Option<f32>,
     /// The pointer is selecting.
     dragging: bool,
 }
@@ -119,6 +138,8 @@ pub struct Ui<S, M, V, U> {
     /// Where the text cursor is drawn.
     caret: Option<Area>,
     copied: Option<String>,
+    /// How far each field has moved down, in reading order. Only text areas move.
+    offsets: Vec<f32>,
     /// Size and scale of the last frame.
     frame: (u32, u32, f32),
     /// The state changed after the last frame.
@@ -143,7 +164,7 @@ fn leaf(text: &str, size: f32) -> Node<Words> {
         content: Some(Words {
             text: text.to_owned(),
             size,
-            field_width: None,
+            field: None,
         }),
         children: Vec::new(),
     }
@@ -167,12 +188,15 @@ fn layout_node<M>(element: &Element<M>, scale: f32) -> Node<Words> {
             content: None,
             children: vec![leaf(label, size)],
         },
-        Kind::Field { .. } => Node {
+        Kind::Field { multiline, .. } => Node {
             style,
             content: Some(Words {
                 text: String::new(),
                 size,
-                field_width: Some(FIELD_WIDTH * scale),
+                field: Some((
+                    FIELD_WIDTH * scale,
+                    if *multiline { AREA_ROWS } else { 1.0 },
+                )),
             }),
             children: Vec::new(),
         },
@@ -252,6 +276,50 @@ impl Painting<'_> {
     fn push(&mut self, item: Item) {
         self.list.items.push(item);
     }
+
+    /// Draws some rows of a text that begins at `origin`.
+    #[allow(clippy::cast_possible_truncation)] // Window positions are small.
+    fn text(&mut self, content: &Content, rows: Range<usize>, origin: (f32, f32), color: Color) {
+        let left = origin.0.round() as i32;
+        self.list.items.extend(content.glyphs(rows).map(|(top, g)| {
+            Item::Glyph(Glyph {
+                x: left + g.x,
+                y: (origin.1 + top).round() as i32 + g.y,
+                image: Arc::clone(&g.image),
+                color,
+            })
+        }));
+    }
+
+    /// Draws how far a text has moved, from 0 to 1, at the end of its field.
+    fn bar(&mut self, area: Area, inner: Area, moved: f32, overflow: f32, from_end: bool) {
+        let scale = self.scale;
+        let part = inner.height / (inner.height + overflow);
+        let length = (inner.height * part)
+            .max(SHORTEST_BAR * scale)
+            .min(inner.height);
+        let bar = Area {
+            x: if from_end {
+                area.x + BAR * scale
+            } else {
+                area.x + area.width - 2.0 * BAR * scale
+            },
+            y: inner.y + (inner.height - length) * moved,
+            width: BAR * scale,
+            height: length,
+        };
+        self.push(rect(bar, 0.0, BAR * scale / 2.0, EDGE_COLOR));
+    }
+}
+
+/// A field being drawn.
+struct Field<'a> {
+    value: &'a str,
+    area: Area,
+    multiline: bool,
+    /// Position among the fields.
+    nth: usize,
+    focused: bool,
 }
 
 /// A piece of text, from one byte to another.
@@ -301,6 +369,7 @@ where
             editing: None,
             caret: None,
             copied: None,
+            offsets: Vec::new(),
             frame: (0, 0, 1.0),
             stale: false,
         }
@@ -368,8 +437,8 @@ where
         let window = (width as f32, height as f32);
         let text = &mut self.text;
         let areas = compute(&tree, window.0, window.1, self.direction, |words, limit| {
-            if let Some(width) = words.field_width {
-                return (width, TextEngine::line_height(words.size));
+            if let Some((width, rows)) = words.field {
+                return (width, TextEngine::line_height(words.size) * rows);
             }
             let layout = text.layout(&words.text, words.size, limit);
             (layout.width.ceil(), layout.height)
@@ -394,6 +463,9 @@ where
         if self.focus.is_none() {
             self.editing = None;
         }
+        let fields = controls.iter().filter(|c| c.is_field()).count();
+        self.offsets.truncate(fields);
+        self.text.end_frame();
         list
     }
 
@@ -447,24 +519,46 @@ where
                 });
                 self.describe(Role::Button, label, element, area, focused);
             }
-            Kind::Field { value, change } => {
-                let fields = self.controls.iter().filter(|c| c.is_field()).count();
-                let focused = painting.editing == Some(fields);
+            Kind::Field {
+                value,
+                change,
+                multiline,
+            } => {
+                let nth = self.controls.iter().filter(|c| c.is_field()).count();
+                let focused = painting.editing == Some(nth);
                 if focused {
                     self.focus = Some(self.controls.len());
                 }
-                let inner = self.field(value, element, area, focused, painting);
+                if self.offsets.len() <= nth {
+                    self.offsets.push(0.0);
+                }
+                let place = Field {
+                    value,
+                    area,
+                    multiline: *multiline,
+                    nth,
+                    focused,
+                };
+                let (inner, origin, overflow) = self.field(&place, element, painting);
                 self.controls.push(Control {
                     area,
                     action: Action::Edit {
                         value: value.clone(),
                         size: element.size * scale,
                         inner,
+                        origin,
+                        multiline: *multiline,
+                        overflow,
                         change: change.clone(),
                     },
                 });
+                let role = if *multiline {
+                    Role::TextArea
+                } else {
+                    Role::TextField
+                };
                 let name = element.label.as_deref().unwrap_or_default();
-                self.describe(Role::TextField, name, element, area, focused);
+                self.describe(role, name, element, area, focused);
                 if let Some(last) = self.semantics.last_mut() {
                     last.value = Some(value.clone());
                 }
@@ -472,106 +566,138 @@ where
         }
     }
 
-    /// Draws a field and returns where its text goes.
-    fn field(
-        &mut self,
-        value: &str,
+    /// Draws the box of a field and returns where its text shows.
+    fn frame_of(
+        &self,
+        field: &Field<'_>,
         element: &Element<M>,
-        area: Area,
-        focused: bool,
         painting: &mut Painting<'_>,
     ) -> Area {
-        let scale = painting.scale;
+        let (scale, area) = (painting.scale, field.area);
         let (back, radius) = element.background.unwrap_or((BACKGROUND, 0.0));
-        let (edge, edge_color) = if focused {
+        let (edge, edge_color) = if field.focused {
             (FOCUSED_EDGE * scale, ACCENT)
         } else {
             (EDGE * scale, EDGE_COLOR)
         };
         painting.push(rect(area, 0.0, radius * scale, edge_color));
         painting.push(rect(area, -edge, radius * scale, back));
-
         let padding = scaled(&element.style, scale).padding;
         let left = match self.direction {
             Direction::LeftToRight => padding.start,
             Direction::RightToLeft => padding.end,
         };
-        let inner = Area {
+        Area {
             x: area.x + left,
             y: area.y + padding.top,
             width: (area.width - padding.start - padding.end).max(0.0),
             height: (area.height - padding.top - padding.bottom).max(0.0),
-        };
+        }
+    }
+
+    /// Draws a field. Returns where its text shows, where it begins and how far it can move.
+    fn field(
+        &mut self,
+        field: &Field<'_>,
+        element: &Element<M>,
+        painting: &mut Painting<'_>,
+    ) -> (Area, (f32, f32), f32) {
+        let scale = painting.scale;
+        let inner = self.frame_of(field, element, painting);
         let size = element.size * scale;
-        let height = TextEngine::line_height(size);
-        // In the middle of a field taller than its text.
-        let top = inner.y + (inner.height - height) / 2.0;
-        // The cursor may stand right after the last letter.
-        painting.push(Item::Clip(Some(clip(inner, CARET * scale))));
-        let stripe = |left: f32, right: f32, y: f32, height: f32, color: Color| {
-            let area = Area {
-                x: left,
-                y,
-                width: right - left,
-                height,
-            };
-            rect(area, 0.0, 0.0, color)
+        let from_end = self.direction == Direction::RightToLeft;
+        let width = field.multiline.then_some(inner.width);
+
+        let mut editing = self.editing.as_mut().filter(|_| field.focused);
+        let (shown, selected, composed, caret) = match &mut editing {
+            Some(editing) => {
+                editing.editor.sync(field.value);
+                editing.shown()
+            }
+            None => (field.value.to_owned(), (0, 0), [(0, 0); 2], 0),
+        };
+        let content = self.text.content(&shown, size, width, from_end);
+        let height = content.line_height();
+        let at = content.place(caret);
+
+        // Move the text as little as possible to show the cursor.
+        let mut offset = self.offsets.get(field.nth).copied().unwrap_or(0.0);
+        let mut scroll = 0.0;
+        if let Some(editing) = &mut editing {
+            if std::mem::take(&mut editing.follow) && field.multiline {
+                offset = offset.max(at.1 + height - inner.height).min(at.1);
+            }
+            if !field.multiline {
+                scroll = editing
+                    .scroll
+                    .clamp((at.0 - inner.width).max(0.0), at.0.max(0.0))
+                    .min((content.width() - inner.width).max(0.0));
+                editing.scroll = scroll;
+            }
+        }
+        let overflow = if field.multiline {
+            (content.height() - inner.height).max(0.0)
+        } else {
+            0.0
+        };
+        offset = offset.clamp(0.0, overflow).round();
+        if let Some(kept) = self.offsets.get_mut(field.nth) {
+            *kept = offset;
+        }
+        let origin = if field.multiline {
+            (inner.x, inner.y - offset)
+        } else {
+            // In the middle of a field taller than its text.
+            let top = inner.y + (inner.height - height) / 2.0;
+            let x = origin(inner, content.width(), scroll, self.direction);
+            (x, top)
         };
 
-        let direction = self.direction;
-        let composing = focused && self.editing.as_ref().is_some_and(|e| e.compose.is_some());
-        if value.is_empty()
-            && !composing
+        // The cursor may stand right after the last letter.
+        painting.push(Item::Clip(Some(clip(inner, CARET * scale))));
+        if shown.is_empty()
             && let Some(words) = &element.placeholder
         {
-            let line = self.text.line(words, size).layout;
-            let left = origin(inner, line.width, 0.0, direction);
-            glyphs(line.glyphs, left, top, PLACEHOLDER_COLOR, painting.list);
+            let hint = self.text.content(words, size, width, from_end);
+            let x = if field.multiline {
+                origin.0
+            } else {
+                self::origin(inner, hint.width(), 0.0, self.direction)
+            };
+            let rows = hint.between(0.0, inner.height);
+            painting.text(&hint, rows, (x, origin.1), PLACEHOLDER_COLOR);
         }
-        let line = if focused && let Some(editing) = &mut self.editing {
-            editing.editor.sync(value);
-            let (shown, selected, composed, caret) = editing.shown();
-            let line = self.text.line(&shown, size);
-            // Move the text as little as possible to show the cursor.
-            let at = line.x(caret);
-            editing.scroll = editing
-                .scroll
-                .clamp((at - inner.width).max(0.0), at.max(0.0))
-                .min((line.layout.width - inner.width).max(0.0));
-            let origin = origin(inner, line.layout.width, editing.scroll, direction);
-            for (from, to) in line.spans(selected.0, selected.1) {
-                painting.push(stripe(origin + from, origin + to, top, height, SELECTION));
+        let rows = content.between(inner.y - origin.1, inner.y - origin.1 + inner.height);
+        let mut stripe = |(start, end): Span, thickness: f32, color: Color| {
+            for (left, right, top) in content.spans(start, end, rows.clone()) {
+                let area = Area {
+                    x: origin.0 + left,
+                    y: origin.1 + top + height - thickness,
+                    width: right - left,
+                    height: thickness,
+                };
+                painting.push(rect(area, 0.0, 0.0, color));
             }
-            for ((start, end), thickness) in composed.into_iter().zip([1.0, 2.0]) {
-                let thickness = (thickness * scale).round().max(1.0);
-                for (from, to) in line.spans(start, end) {
-                    let y = top + height - thickness;
-                    painting.push(stripe(origin + from, origin + to, y, thickness, ACCENT));
-                }
-            }
+        };
+        stripe(selected, height, SELECTION);
+        stripe(composed[0], scale.round().max(1.0), ACCENT);
+        stripe(composed[1], (2.0 * scale).round().max(1.0), ACCENT);
+        if field.focused {
             let caret = Area {
-                x: (origin + at).round(),
-                y: top,
+                x: (origin.0 + at.0.min(content.width().max(inner.width))).round(),
+                y: origin.1 + at.1,
                 width: (CARET * scale).round().max(1.0),
                 height,
             };
             painting.push(rect(caret, 0.0, 0.0, element.color));
             self.caret = Some(caret);
-            (line, origin)
-        } else {
-            let line = self.text.line(value, size);
-            let origin = origin(inner, line.layout.width, 0.0, direction);
-            (line, origin)
-        };
-        glyphs(
-            line.0.layout.glyphs,
-            line.1,
-            top,
-            element.color,
-            painting.list,
-        );
+        }
+        painting.text(&content, rows, origin, element.color);
         painting.push(Item::Clip(None));
-        inner
+        if overflow > 0.0 {
+            painting.bar(field.area, inner, offset / overflow, overflow, from_end);
+        }
+        (inner, origin, overflow)
     }
 
     fn words(&mut self, words: &str, size: f32, area: Area, color: Color, list: &mut DrawList) {
@@ -638,28 +764,139 @@ where
         self.focus = focus;
         let control = focus.and_then(|index| self.controls.get(index));
         self.editing = match control.map(|c| &c.action) {
-            Some(Action::Edit { value, .. }) => Some(Editing {
-                editor: Editor::new(value.as_str()),
+            Some(Action::Edit {
+                value, multiline, ..
+            }) => Some(Editing {
+                editor: if *multiline {
+                    Editor::multiline(value.as_str())
+                } else {
+                    Editor::new(value.as_str())
+                },
+                follow: true,
                 ..Editing::default()
             }),
             _ => None,
         };
     }
 
+    /// Whether the field with the keyboard has several lines.
+    fn multiline(&self) -> bool {
+        let control = self.focus.and_then(|index| self.controls.get(index));
+        control.is_some_and(|c| {
+            matches!(
+                c.action,
+                Action::Edit {
+                    multiline: true,
+                    ..
+                }
+            )
+        })
+    }
+
     /// Puts the cursor of the field with the keyboard where the pointer is.
     fn point(&mut self, select: bool) -> bool {
+        let Some((x, y)) = self.pointer else {
+            return false;
+        };
+        self.place(select, |content, (left, top), _| {
+            Some((content.hit(x - left, y - top), None))
+        })
+    }
+
+    /// Puts the cursor of the field with the keyboard somewhere in its rows. `find` gets where
+    /// they begin and how many fit, and returns the place, and where the cursor wants to be
+    /// on the next change of row.
+    fn place(
+        &mut self,
+        select: bool,
+        find: impl FnOnce(&Content, (f32, f32), usize) -> Option<(usize, Option<f32>)>,
+    ) -> bool {
         let control = self.focus.and_then(|index| self.controls.get(index));
-        let (Some(control), Some(editing), Some((x, _))) =
-            (control, &mut self.editing, self.pointer)
+        let (Some(control), Some(editing)) = (control, &mut self.editing) else {
+            return false;
+        };
+        let Action::Edit {
+            size,
+            inner,
+            origin,
+            multiline,
+            ..
+        } = &control.action
         else {
             return false;
         };
-        let Action::Edit { size, inner, .. } = &control.action else {
+        let from_end = self.direction == Direction::RightToLeft;
+        let width = multiline.then_some(inner.width);
+        let text = editing.editor.text();
+        let content = self.text.content(text, *size, width, from_end);
+        let page = content.between(0.0, inner.height - content.line_height());
+        let Some((at, goal)) = find(&content, *origin, page.len()) else {
             return false;
         };
-        let line = self.text.line(editing.editor.text(), *size);
-        let origin = origin(*inner, line.layout.width, editing.scroll, self.direction);
-        editing.editor.place(line.hit(x - origin), select)
+        editing.goal = goal;
+        editing.follow = true;
+        editing.editor.place(at, select)
+    }
+
+    /// Moves the text cursor.
+    fn go(&mut self, to: Move, select: bool) -> bool {
+        let Some(editing) = &mut self.editing else {
+            return false;
+        };
+        let by_rows = matches!(
+            to,
+            Move::Up | Move::Down | Move::PageUp | Move::PageDown | Move::LineStart | Move::LineEnd
+        );
+        let (caret, goal) = (editing.editor.caret(), editing.goal.take());
+        if !by_rows || !self.multiline() {
+            let Some(editing) = &mut self.editing else {
+                return false;
+            };
+            editing.follow = true;
+            return editing.editor.go(to, select);
+        }
+        self.place(select, |content, _, page| {
+            let row = content.row_of(caret);
+            let next = match to {
+                Move::LineStart => return Some((content.ends(row).0, None)),
+                Move::LineEnd => return Some((content.ends(row).1, None)),
+                Move::Up => row.saturating_sub(1),
+                Move::PageUp => row.saturating_sub(page),
+                Move::Down => row + 1,
+                _ => row + page,
+            }
+            .min(content.rows().saturating_sub(1));
+            let x = goal.unwrap_or_else(|| content.place(caret).0);
+            // Above the first row and below the last one there is nowhere to go.
+            let at = if next == row {
+                caret
+            } else {
+                content.hit_row(next, x)
+            };
+            Some((at, Some(x)))
+        })
+    }
+
+    /// Moves the text area under the pointer. Returns whether it moved.
+    fn scroll(&mut self, by: f32) -> bool {
+        let hovered = self.hovered.and_then(|i| Some((i, self.controls.get(i)?)));
+        let Some((index, control)) = hovered else {
+            return false;
+        };
+        let Action::Edit { overflow, .. } = control.action else {
+            return false;
+        };
+        let before = self.controls.iter().take(index);
+        let nth = before.filter(|c| c.is_field()).count();
+        let Some(offset) = self.offsets.get_mut(nth) else {
+            return false;
+        };
+        let moved = (*offset + by).clamp(0.0, overflow);
+        let changed = (moved - *offset).abs() >= 0.5;
+        *offset = moved;
+        // Until it is drawn again, positions on the screen are the old ones.
+        self.stale |= changed;
+        changed
     }
 
     /// Changes the text of the field with the keyboard and tells the app.
@@ -668,6 +905,8 @@ where
             return false;
         };
         let composing = editing.compose.take().is_some();
+        editing.follow = true;
+        editing.goal = None;
         if !change(&mut editing.editor) {
             return composing;
         }
@@ -720,6 +959,8 @@ where
                 pressed.is_some()
             }
             Event::Key(key) => self.key(key),
+            // Enter held down.
+            Event::Text(text) if text == "\n" && !self.multiline() => false,
             Event::Text(text) => self.edit(|e| e.insert(&text)),
             Event::Paste(text) => self.edit(|e| e.insert(&text)),
             Event::Compose { text, part } => {
@@ -729,12 +970,11 @@ where
                 let next = (!text.is_empty()).then_some((text, part));
                 let changed = next != editing.compose;
                 editing.compose = next;
+                editing.follow = true;
                 changed
             }
-            Event::Caret { to, select } => {
-                let editing = self.editing.as_mut();
-                editing.is_some_and(|e| e.editor.go(to, select))
-            }
+            Event::Scroll(by) => self.scroll(by),
+            Event::Caret { to, select } => self.go(to, select),
             Event::SelectAll => {
                 let editing = self.editing.as_mut();
                 editing.is_some_and(|e| e.editor.select_all())
@@ -787,13 +1027,17 @@ where
                     (Some(f), true) => (f + count - 1) % count,
                 };
                 self.set_focus(Some(next));
-                if let Some(editing) = &mut self.editing {
+                // A long text stays as it is, so that one key does not replace it all.
+                if !self.multiline()
+                    && let Some(editing) = &mut self.editing
+                {
                     editing.editor.select_all();
                 }
                 true
             }
             (Key::Space, _) if self.editing.is_some() => self.edit(|e| e.insert(" ")),
-            // Nothing says yet what Enter does in a field.
+            (Key::Enter, _) if self.multiline() => self.edit(|e| e.insert("\n")),
+            // Nothing says yet what Enter does in a field of one line.
             (Key::Enter, _) if self.editing.is_some() => false,
             (Key::Enter | Key::Space, Some(index)) => {
                 self.press(index);
