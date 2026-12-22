@@ -1,7 +1,7 @@
 # M1 report: P4, semantic tree read by assistive technology
 
-Status: **partly verified.** The tree is read correctly through Windows UI Automation (the API Narrator and NVDA use).
-Narrator itself was **not** run: nobody listened to the speech. Code: `prototypes/p4-access/` (disposable).
+Status: **passed on Windows, except language switching (inconclusive).** The tree is read correctly through Windows UI Automation (the API Narrator and NVDA use).
+Narrator was also checked by ear (below). Code: `prototypes/p4-access/` (disposable).
 Crates: `accesskit` 0.25.2 (MIT/Apache-2.0), `accesskit_winit` 0.34.3 (Apache-2.0), `winit` 0.30.13, `cosmic-text`, `softbuffer`.
 
 ## What was built
@@ -25,14 +25,25 @@ The adapter is created while the window is hidden, as the crate requires.
 | Focus, from the reader (`SetFocus`) | The app moved its own focus; the focus-changed events arrived in order |
 | Cost | Window with the adapter: 22 MB working set (P2 had the same, no visible overhead). No separate measurement made |
 
+## Narrator test (by ear)
+
+Done by Xarvox on 2026-12-22 with Windows Narrator.
+
+| Check | Result |
+|---|---|
+| Button, checkbox, field, live status | Announced normally ("Saved" count announced on its own) |
+| Language switching between Spanish and English labels | **No audible change** in pronunciation |
+| Japanese label | Narrator said something like "Escribir en japonés" instead of reading it (the exact announcement was not captured) |
+
+The machine has OneCore voices for `es-MX` only (no `ja-JP`, and no English OneCore voice), so Narrator has nothing to switch to.
+The language result is **inconclusive**: it does not show a fault in AccessKit, and UI Automation does report `en`, `es` and `ja`.
+Repeating it needs English and Japanese speech voices installed (a system change).
+
 ## Not verified
 
-- **Narrator or NVDA speech.** Everything above is the tree the readers consume; whether Narrator announces role, label, state and language well was not heard.
-  Xarvox can check in two minutes: `Win` + `Ctrl` + `Enter` starts Narrator, then run `p4-access.exe` and press `Tab`.
-- **Button description and live region.** The description was set (`set_description`) and the status line is `Live::Polite`, but the .NET UI Automation client
-  has no property for either, so they were not read back. They need Narrator, Accessibility Insights or a COM client.
+- The button description and live region were not read back through UI Automation; by ear the announcements were normal.
 - Text selection and caret exposed to readers (needed for P2's text field), custom actions, tables and lists (P5 list), and IME composition announcements.
-- Linux, macOS, Android and iOS adapters (the same crate family has them; none was run).
+- NVDA, and the Linux, macOS, Android and iOS adapters.
 - Bidirectional and mixed-language reading order.
 
 ## Findings for the engine
@@ -45,4 +56,4 @@ The adapter is created while the window is hidden, as the crate requires.
 
 ## Conclusion
 
-No change to a **[Decided]** item. AccessKit is viable as the bridge on Windows. P4 stays open until someone listens with Narrator.
+No change to a **[Decided]** item. AccessKit is viable as the bridge on Windows. Language switching stays open until the voices are installed.

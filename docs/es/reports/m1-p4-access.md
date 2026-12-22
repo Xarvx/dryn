@@ -1,9 +1,9 @@
-<!-- source: docs/reports/m1-p4-access.md | hash: bca296dbc5e93594 -->
+<!-- source: docs/reports/m1-p4-access.md | hash: ed38756b0f97c5c2 -->
 
 # Informe M1: P4, árbol semántico leído por tecnología de asistencia
 
-Estado: **verificado en parte.** El árbol se lee bien a través de Windows UI Automation (la API que usan Narrador y NVDA).
-Narrador en sí **no** se ejecutó: nadie escuchó la voz. Código: `prototypes/p4-access/` (desechable).
+Estado: **superado en Windows, salvo el cambio de idioma (no concluyente).** El árbol se lee bien a través de Windows UI Automation (la API que usan Narrador y NVDA).
+Narrador también se comprobó de oído (abajo). Código: `prototypes/p4-access/` (desechable).
 Crates: `accesskit` 0.25.2 (MIT/Apache-2.0), `accesskit_winit` 0.34.3 (Apache-2.0), `winit` 0.30.13, `cosmic-text`, `softbuffer`.
 
 ## Qué se construyó
@@ -27,14 +27,25 @@ El adaptador se crea con la ventana oculta, como exige el crate.
 | Foco, desde el lector (`SetFocus`) | La app movió su propio foco; los eventos de cambio de foco llegaron en orden |
 | Costo | Ventana con el adaptador: 22 MB de memoria de trabajo (igual que P2, sin sobrecosto visible). No se midió por separado |
 
+## Prueba con Narrador (de oído)
+
+Hecha por Xarvox el 2026-12-22 con el Narrador de Windows.
+
+| Prueba | Resultado |
+|---|---|
+| Botón, casilla, campo, estado en vivo | Se anuncian con normalidad (el contador "Saved" se anuncia solo) |
+| Cambio de idioma entre etiquetas en español e inglés | **Sin cambio audible** en la pronunciación |
+| Etiqueta en japonés | Narrador dijo algo como "Escribir en japonés" en vez de leerla (no se capturó el anuncio exacto) |
+
+El equipo solo tiene voces OneCore de `es-MX` (no hay `ja-JP` ni voz OneCore en inglés), así que Narrador no tiene a qué cambiar.
+El resultado de idioma **no es concluyente**: no muestra un fallo de AccessKit, y UI Automation sí informa `en`, `es` y `ja`.
+Repetirlo requiere instalar voces de inglés y japonés (un cambio del sistema).
+
 ## Sin verificar
 
-- **La voz de Narrador o NVDA.** Todo lo anterior es el árbol que consumen los lectores; no se escuchó si Narrador anuncia bien rol, etiqueta, estado e idioma.
-  Xarvox puede comprobarlo en dos minutos: `Win` + `Ctrl` + `Enter` inicia Narrador, luego ejecuta `p4-access.exe` y pulsa `Tab`.
-- **Descripción del botón y región en vivo.** La descripción se fijó (`set_description`) y la línea de estado es `Live::Polite`, pero el cliente .NET de UI Automation
-  no tiene propiedad para ninguna, así que no se leyeron de vuelta. Necesitan Narrador, Accessibility Insights o un cliente COM.
+- La descripción del botón y la región en vivo no se leyeron de vuelta por UI Automation; de oído los anuncios fueron normales.
 - Selección de texto y cursor expuestos a los lectores (necesario para el campo de texto de P2), acciones personalizadas, tablas y listas (lista de P5) y anuncios de la composición de IME.
-- Adaptadores de Linux, macOS, Android e iOS (la misma familia de crates los tiene; ninguno se ejecutó).
+- NVDA, y los adaptadores de Linux, macOS, Android e iOS.
 - Orden de lectura con texto bidireccional y de varios idiomas.
 
 ## Hallazgos para el motor
@@ -47,4 +58,4 @@ El adaptador se crea con la ventana oculta, como exige el crate.
 
 ## Conclusión
 
-Ningún cambio en un punto **[Decidido]**. AccessKit es viable como puente en Windows. P4 sigue abierto hasta que alguien escuche con Narrador.
+Ningún cambio en un punto **[Decidido]**. AccessKit es viable como puente en Windows. El cambio de idioma sigue abierto hasta instalar las voces.
