@@ -1,4 +1,4 @@
-<!-- source: docs/render-spec.md | hash: 75a7a2b98489b77b -->
+<!-- source: docs/render-spec.md | hash: 9af9bb7d5365d5c3 -->
 
 # Renderizador, diseño e interfaz de Dryn (borrador 0.2)
 
@@ -501,6 +501,7 @@ Si un prototipo falla, se revisa la decisión antes de seguir.
 
 ### Puntos fijados por los prototipos de M1
 
+- **[Decidido]** (registro 0017) Bibliotecas: `winit`, `wgpu`, `tiny-skia` con `softbuffer`, `cosmic-text`, `taffy`, `accesskit`; fuente incluida Noto Sans.
 - **[Decidido]** (registro 0009) El adaptador por defecto es la GPU de bajo consumo; un ajuste de proyecto pide alto rendimiento.
 - **[Decidido]** (registro 0009) En Windows el backend de `wgpu` por defecto es Direct3D 12.
 - **[Decidido]** (registro 0009) Las listas virtuales pueden costar unos 12 bytes de memoria por fila.
@@ -511,9 +512,10 @@ Si un prototipo falla, se revisa la decisión antes de seguir.
 
 ## 17. Preguntas abiertas
 
-- [ ] Biblioteca de dibujo vectorial (`vello`, `lyon`, propia).
-- [ ] Biblioteca de texto (`cosmic-text`, `parley`, otra).
-- [ ] Biblioteca de ventanas y soporte móvil de IME.
+- [ ] Curvas vectoriales libres. Las formas simples usan sombreadores propios (registro 0017).
+- [x] Biblioteca de texto: `cosmic-text` (registro 0017).
+- [x] Biblioteca de ventanas: `winit` (registro 0017).
+- [ ] Soporte de IME en móvil.
 - [ ] Física de desplazamiento por plataforma o única.
 - [ ] Desenfoque y efectos costosos.
 - [ ] Sintaxis final de temas, estilos y estados.

@@ -551,7 +551,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [ ] Template CI.
 - [x] Render, layout and animation architecture (draft in `docs/render-spec.md`).
 - [x] Accessibility by design (candidate bridge: AccessKit).
-- [ ] Final drawing, text and window libraries (decide after the prototypes).
+- [x] Drawing, text and window libraries for desktop (record 0017).
 - [ ] Real IME and mobile keyboard support (high risk).
 - [x] Multimedia and services design (draft in `docs/services-spec.md`).
 - [ ] Final video, camera and external texture libraries (decide after prototypes M-1 to M-6).

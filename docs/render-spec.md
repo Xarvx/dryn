@@ -499,6 +499,7 @@ If a prototype fails, the decision is reviewed before continuing.
 
 ### Points fixed by the M1 prototypes
 
+- **[Decided]** (record 0017) Libraries: `winit`, `wgpu`, `tiny-skia` with `softbuffer`, `cosmic-text`, `taffy`, `accesskit`; bundled font Noto Sans.
 - **[Decided]** (record 0009) The default adapter is the low-power GPU; a project setting asks for high performance.
 - **[Decided]** (record 0009) On Windows the default `wgpu` backend is Direct3D 12.
 - **[Decided]** (record 0009) Virtual lists may cost about 12 bytes of memory per row.
@@ -509,9 +510,10 @@ If a prototype fails, the decision is reviewed before continuing.
 
 ## 17. Open questions
 
-- [ ] Vector drawing library (`vello`, `lyon`, own).
-- [ ] Text library (`cosmic-text`, `parley`, other).
-- [ ] Window library and mobile IME support.
+- [ ] Free vector curves. Simple shapes use our own shaders (record 0017).
+- [x] Text library: `cosmic-text` (record 0017).
+- [x] Window library: `winit` (record 0017).
+- [ ] Mobile IME support.
 - [ ] Scroll physics per platform or single.
 - [ ] Blur and costly effects.
 - [ ] Final syntax of themes, styles and states.
