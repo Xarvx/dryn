@@ -1,17 +1,23 @@
-# M2 progress: lexer and parser
+# M2 progress
 
 Date: 2026-12-22. Status: **in progress.**
 
 ## Done
 
-- `dryn-dscript`: lexer (74 cases, Unicode identifiers) and parser with AST that keeps comments.
-- Errors have a code, line, column and, when useful, a suggestion.
-- `dryn check <file.ds>` checks **syntax only**.
-- The parser rejects overly deep or long code instead of crashing (64 nested levels, 256 links in one chain).
+- `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
+- `dryn-vm`: register machine with copy-on-write values.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 102 tests pass.
+
+`dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum` and `type` (fields only).
 
 ## Not done
 
-Name resolution, visibility checks, types, bytecode, the VM, `dryn run`, `dryn new` and `dryn fmt`.
+`ref type`, `weak`, `choice`, `T?` and `none`, `try`/`fail`, `Map`, methods, anonymous functions, `import`, the bytecode verifier, `dryn new` and `dryn fmt`. Using one gives an error that says it is not supported.
+
+## Limits of this version
+
+- A function that returns a value needs `-> Type`; it is not inferred yet.
+- Functions do not see top-level variables, only constants.
 
 ## Provisional choices (not in the specification)
 
@@ -19,10 +25,13 @@ Name resolution, visibility checks, types, bytecode, the VM, `dryn run`, `dryn n
 |---|---|
 | Escapes in text | `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}` |
 | Matching a `choice` case | `name(a, b):` |
+| Integer overflow and division by zero | The program stops with an error |
+| `Int / Int` | Gives an `Int`, dropping the remainder |
+| `+` with `Text` | Not allowed; use `"{a}{b}"` |
+| `for` over a list | Walks the list as it was when the loop began |
+| Printing a list or a `type` | Not allowed yet |
 | Features of later milestones | `component`, `async` and the like give error `E0102` |
 
 ## Questions for Xarvox
 
-1. **Negation.** The specification has no way to say "not". Proposal: the word `not`, like `and` and `or`.
-2. **Console output.** The examples use `show(...)` without defining it. Proposal: `print(...)` for the console and keep `show` out of the core.
-3. **Virtual machine.** It is still marked **[Open]** in the specification. Proposal: register-based, as measured in V1.
+The specification does not say how to ask a list for its length. Proposal: `items.len()`.

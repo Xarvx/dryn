@@ -2,7 +2,7 @@
 
 //! Recursive descent parser for the M2 language subset.
 //!
-//! Binding strength, weakest first: `or`, `and`, comparisons (not chainable), `..`, `+ -`,
+//! Binding strength, weakest first: `or`, `and`, `not`, comparisons (not chainable), `..`, `+ -`,
 //! `* / %`, unary `-` and `try`, then calls, indexing and member access.
 
 use unicode_normalization::UnicodeNormalization;
@@ -897,8 +897,22 @@ impl<'a> Parser<'a> {
                 }
                 Ok(left)
             }
-            _ => self.comparison(),
+            _ => self.negation(),
         }
+    }
+
+    fn negation(&mut self) -> Res<Expr> {
+        let pos = self.pos();
+        if !self.eat_word("not") {
+            return self.comparison();
+        }
+        self.enter()?;
+        let inner = self.negation()?;
+        self.depth -= 1;
+        Ok(Expr {
+            pos,
+            kind: ExprKind::Not(Box::new(inner)),
+        })
     }
 
     fn compare_op(&self) -> Option<BinOp> {

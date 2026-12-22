@@ -427,6 +427,8 @@ pub enum ExprKind {
     Tuple(Vec<Expr>),
     /// `-x`
     Negate(Box<Expr>),
+    /// `not x`
+    Not(Box<Expr>),
     /// `try expr`
     Try(Box<Expr>),
     /// `a op b`

@@ -16,6 +16,7 @@ const KEYWORDS: &[&str] = &[
     "var",
     "const",
     "if",
+    "not",
     "elif",
     "else",
     "for",

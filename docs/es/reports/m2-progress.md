@@ -1,19 +1,25 @@
-<!-- source: docs/reports/m2-progress.md | hash: d847317b4a8d20d4 -->
+<!-- source: docs/reports/m2-progress.md | hash: eff9f97f2a1384ec -->
 
-# Avance de M2: lexer y parser
+# Avance de M2
 
 Fecha: 2026-12-22. Estado: **en curso.**
 
 ## Hecho
 
-- `dryn-dscript`: lexer (74 casos, identificadores Unicode) y parser con un AST que conserva los comentarios.
-- Los errores tienen código, línea, columna y, cuando ayuda, una sugerencia.
-- `dryn check <archivo.ds>` comprueba **solo la sintaxis**.
-- El parser rechaza el código demasiado anidado o largo en vez de colgarse (64 niveles, 256 eslabones en una cadena).
+- `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
+- `dryn-vm`: máquina de registros con valores de copia al escribir.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 102 pruebas.
+
+`dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum` y `type` (solo campos).
 
 ## Sin hacer
 
-Resolución de nombres, comprobación de visibilidad, tipos, bytecode, la VM, `dryn run`, `dryn new` y `dryn fmt`.
+`ref type`, `weak`, `choice`, `T?` y `none`, `try`/`fail`, `Map`, métodos, funciones anónimas, `import`, el verificador de bytecode, `dryn new` y `dryn fmt`. Al usar uno, el error dice que aún no está disponible.
+
+## Límites de esta versión
+
+- Una función que devuelve un valor necesita `-> Tipo`; todavía no se infiere.
+- Las funciones no ven las variables de nivel superior, solo las constantes.
 
 ## Elecciones provisionales (no están en la especificación)
 
@@ -21,10 +27,13 @@ Resolución de nombres, comprobación de visibilidad, tipos, bytecode, la VM, `d
 |---|---|
 | Escapes en textos | `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}` |
 | Coincidir con un caso de `choice` | `nombre(a, b):` |
+| Desbordamiento de enteros y división entre cero | El programa se detiene con un error |
+| `Int / Int` | Da un `Int`, sin el resto |
+| `+` con `Text` | No se permite; usa `"{a}{b}"` |
+| `for` sobre una lista | Recorre la lista tal como estaba al empezar |
+| Imprimir una lista o un `type` | Todavía no se permite |
 | Funciones de hitos posteriores | `component`, `async` y similares dan el error `E0102` |
 
 ## Preguntas para Xarvox
 
-1. **Negación.** La especificación no tiene forma de decir "no". Propuesta: la palabra `not`, como `and` y `or`.
-2. **Salida por consola.** Los ejemplos usan `show(...)` sin definirlo. Propuesta: `print(...)` para la consola y dejar `show` fuera del núcleo.
-3. **Máquina virtual.** Sigue marcada **[Abierto]** en la especificación. Propuesta: basada en registros, como se midió en V1.
+La especificación no dice cómo saber el largo de una lista. Propuesta: `items.len()`.

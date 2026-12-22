@@ -315,3 +315,17 @@ fn mutations_do_not_panic() {
         let _ = parse(&s.concat());
     }
 }
+
+#[test]
+fn not_binds_between_and_and_comparisons() {
+    let StmtKind::Declare { value, .. } = &ok("let a = not x == 1 and y\n")[0] else {
+        panic!()
+    };
+    let ExprKind::Binary(BinOp::And, l, _) = &value.kind else {
+        panic!("{value:?}")
+    };
+    let ExprKind::Not(inner) = &l.kind else {
+        panic!()
+    };
+    assert!(matches!(inner.kind, ExprKind::Binary(BinOp::Eq, ..)));
+}

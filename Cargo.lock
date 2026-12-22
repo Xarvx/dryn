@@ -19,6 +19,7 @@ name = "dryn-cli"
 version = "0.0.0"
 dependencies = [
  "dryn-dscript",
+ "dryn-vm",
 ]
 
 [[package]]
@@ -33,6 +34,7 @@ version = "0.0.0"
 name = "dryn-dscript"
 version = "0.0.0"
 dependencies = [
+ "dryn-vm",
  "unicode-ident",
  "unicode-normalization",
 ]

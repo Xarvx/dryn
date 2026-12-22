@@ -2,14 +2,18 @@
 
 //! The `dryn` command line interface.
 
+use std::io::Write;
 use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Largest source file `dryn check` reads, so a wrong path cannot exhaust memory.
+/// Largest source file that is read, so a wrong path cannot exhaust memory.
 const MAX_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 
-const USAGE: &str = "usage:\n  dryn check <file.ds>...\n  dryn --version";
+/// The parser and compiler are recursive; this covers the deepest code the parser accepts.
+const COMPILER_STACK: usize = 64 * 1024 * 1024;
+
+const USAGE: &str = "usage:\n  dryn run <file.ds>\n  dryn check <file.ds>...\n  dryn --version";
 
 fn read(path: &str) -> Result<String, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
@@ -19,18 +23,18 @@ fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-/// Checks the syntax of each file. Name and type checks arrive later in M2.
+fn build(path: &str) -> Result<dryn_vm::Program, String> {
+    let src = read(path)?;
+    let module = dryn_dscript::parse(&src).map_err(|e| e.to_string())?;
+    dryn_dscript::compile(&module).map_err(|e| e.to_string())
+}
+
+/// Checks syntax, names and types of each file.
 fn check(paths: &[String]) -> ExitCode {
     let mut failed = false;
     for path in paths {
-        match read(path) {
-            Ok(src) => match dryn_dscript::parse(&src) {
-                Ok(_) => println!("{path}: syntax ok"),
-                Err(e) => {
-                    eprintln!("{path}: {e}");
-                    failed = true;
-                }
-            },
+        match build(path) {
+            Ok(_) => println!("{path}: ok"),
             Err(e) => {
                 eprintln!("{path}: {e}");
                 failed = true;
@@ -44,17 +48,46 @@ fn check(paths: &[String]) -> ExitCode {
     }
 }
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn run(path: &str) -> ExitCode {
+    let result = build(path).and_then(|program| {
+        let mut out = std::io::stdout().lock();
+        let result = dryn_vm::run(&program, &mut out).map_err(|e| e.to_string());
+        let flushed = out.flush().map_err(|e| e.to_string());
+        result.and(flushed)
+    });
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn command(args: &[String]) -> ExitCode {
     match args.split_first() {
         Some((cmd, _)) if cmd == "--version" || cmd == "-V" => {
             println!("dryn {VERSION}");
             ExitCode::SUCCESS
         }
         Some((cmd, paths)) if cmd == "check" && !paths.is_empty() => check(paths),
+        Some((cmd, [path])) if cmd == "run" => run(path),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)
         }
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let worker = std::thread::Builder::new()
+        .stack_size(COMPILER_STACK)
+        .spawn(move || command(&args));
+    if let Ok(Ok(code)) = worker.map(std::thread::JoinHandle::join) {
+        code
+    } else {
+        eprintln!("dryn: internal error");
+        ExitCode::FAILURE
     }
 }

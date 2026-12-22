@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: Zlib
+
+//! From source to output: parse, check, compile and run.
+
+// Tests fail by panicking.
+#![allow(clippy::unwrap_used)]
+
+use dryn_dscript::{compile, parse};
+
+/// Output of a program, or the code of the first error.
+fn run(src: &str) -> Result<String, &'static str> {
+    let module = parse(src).map_err(|e| e.code)?;
+    let program = compile(&module).map_err(|e| e.code)?;
+    let mut out = Vec::new();
+    dryn_vm::run(&program, &mut out).map_err(|e| e.code)?;
+    Ok(String::from_utf8(out).unwrap())
+}
+
+#[track_caller]
+fn prints(src: &str, expected: &str) {
+    assert_eq!(
+        run(src).map(|o| o.trim_end().replace('\n', "|")),
+        Ok(expected.to_owned()),
+        "{src}"
+    );
+}
+
+#[track_caller]
+fn fails(src: &str, code: &str) {
+    assert_eq!(run(src), Err(code), "{src}");
+}
+
+#[test]
+fn hello_and_arithmetic() {
+    prints("print(\"hola\")\n", "hola");
+    prints(
+        "let a = 2 + 3 * 4\nprint(\"{a} {a / 4} {a % 4} {1.5 * 2.0} {-a}\")\n",
+        "14 3 2 3.0 -14",
+    );
+    prints("print(-9223372036854775808)\n", "-9223372036854775808");
+}
+
+#[test]
+fn control_flow() {
+    prints(
+        "var s = 0\nfor i in 0..10:\n    if i == 3: continue\n    elif i == 6: break\n    s += i\nprint(s)\n",
+        "12",
+    );
+    prints(
+        "var i = 0\nwhile true:\n    i += 1\n    if i > 4: break\nprint(i)\n",
+        "5",
+    );
+    prints(
+        "for n in [0, 5, 20]:\n    match n:\n        0: print(\"zero\")\n        1..9: print(\"few\")\n        _: print(\"many\")\n",
+        "zero|few|many",
+    );
+    prints(
+        "let a = false\nif not a and 2 > 1 or a:\n    print(\"yes\")\n",
+        "yes",
+    );
+    // The right side is not evaluated when the left decides.
+    prints(
+        "let d = 0\nif d != 0 and 10 / d > 1:\n    print(\"no\")\nelse:\n    print(\"ok\")\n",
+        "ok",
+    );
+}
+
+#[test]
+fn functions() {
+    prints(
+        "fn fact(n: Int) -> Int:\n    if n < 2: return 1\n    return n * fact(n - 1)\nprint(fact(10))\n",
+        "3628800",
+    );
+    prints(
+        "const HI = \"hola\"\nfn greet(name: Text, loud = false, hi = HI):\n    print(\"{hi} {name} {loud}\")\ngreet(\"Ana\")\ngreet(\"Ana\", loud = true)\n",
+        "hola Ana false|hola Ana true",
+    );
+}
+
+#[test]
+fn values_are_copied_on_change() {
+    prints(
+        "type P:\n    pub x = 0\n    pub tags: List[Text] = []\nvar a = P()\nvar b = a\nb.x = 5\nb.tags.push(\"t\")\nprint(\"{a.x} {b.x} {a == b}\")\nfor t in b.tags: print(t)\nfor t in a.tags: print(t)\n",
+        "0 5 false|t",
+    );
+    prints(
+        "var g: List[List[Int]] = [[1], [2]]\nvar h = g\nh[1][0] += 40\nprint(\"{g[1][0]} {h[1][0]}\")\n",
+        "2 42",
+    );
+    // The loop walks the list as it was when it started.
+    prints(
+        "var l = [1, 2]\nfor x in l:\n    l.push(x)\n    print(x)\n",
+        "1|2",
+    );
+    prints("var l = [1]\nl.push(l[0])\nprint(l[1])\n", "1");
+}
+
+#[test]
+fn enums() {
+    prints(
+        "enum S:\n    a\n    b\nfn f(s: S) -> Text:\n    match s:\n        a: return \"A\"\n        S.b: return \"B\"\nprint(f(S.b))\nprint(\"{S.a}\")\n",
+        "B|a",
+    );
+}
+
+#[test]
+fn type_errors() {
+    fails("let a = 1 + 1.0\n", "E0203");
+    fails("let a = 1\na = 2\n", "E0220");
+    fails("print(x)\n", "E0221");
+    fails("let a = []\n", "E0224");
+    fails("if 1: print(1)\n", "E0203");
+    fails("fn f(a: Int) -> Int:\n    if a > 0: return 1\n", "E0207");
+    fails(
+        "enum S:\n    a\n    b\nmatch S.a:\n    a: print(1)\n",
+        "E0214",
+    );
+    fails("match 3:\n    1: print(1)\n", "E0214");
+    fails("type P:\n    x = 0\nlet p = P()\nprint(p.x)\n", "E0219");
+    fails("type P:\n    x: Int\nlet p = P()\n", "E0216");
+    fails("break\n", "E0209");
+    fails("let a = 1\nlet a = 2\n", "E0201");
+}
+
+#[test]
+fn defaults_must_be_constant() {
+    fails("type A:\n    next: List[A] = [A()]\n", "E0205");
+    fails(
+        "fn g() -> Int: return 1\nfn f(x: Int = g()): print(x)\n",
+        "E0205",
+    );
+    fails("type P:\n    x: Int = \"no\"\n", "E0203");
+}
+
+#[test]
+fn unfinished_features_say_so() {
+    for src in [
+        "ref type A:\n    x = 1\n",
+        "choice C:\n    a(Int)\n",
+        "let m = {\"a\": 1}\n",
+        "let a: Int? = none\n",
+        "import ui\n",
+    ] {
+        fails(src, "E0200");
+    }
+}
+
+#[test]
+fn runtime_errors() {
+    fails("let z = 0\nprint(1 / z)\n", "R0002");
+    fails("var x = 9223372036854775807\nx += 1\n", "R0001");
+    fails("let l = [1]\nprint(l[1])\n", "R0003");
+    fails("var l = [1]\nl[-1] = 0\n", "R0003");
+    fails("fn f(): f()\nf()\n", "R0004");
+}
+
+#[test]
+fn very_deep_values_do_not_overflow() {
+    prints(
+        "type T:\n    pub c: List[T] = []\nvar a = T()\nvar b = T()\nfor i in 0..100000:\n    a = T(c = [a])\n    b = T(c = [b])\nprint(a == b)\n",
+        "true",
+    );
+}

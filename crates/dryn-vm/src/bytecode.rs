@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Zlib
+
+//! Instructions and programs.
+
+use crate::Value;
+
+/// A register of the current frame.
+pub type Reg = u32;
+
+/// Binary operators. Operand types are checked by the compiler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    /// `+`
+    Add,
+    /// `-`
+    Sub,
+    /// `*`
+    Mul,
+    /// `/`
+    Div,
+    /// `%`
+    Rem,
+    /// `==`
+    Eq,
+    /// `!=`
+    Ne,
+    /// `<`
+    Lt,
+    /// `<=`
+    Le,
+    /// `>`
+    Gt,
+    /// `>=`
+    Ge,
+}
+
+/// One step from a value to something inside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// A field of a record, by position.
+    Field(u32),
+    /// An element of a list; the register holds the index.
+    Index(Reg),
+}
+
+/// One instruction.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Instr {
+    /// `dst = constants[k]`
+    Const {
+        /// Destination.
+        dst: Reg,
+        /// Constant index.
+        k: u32,
+    },
+    /// `dst = src`
+    Move {
+        /// Destination.
+        dst: Reg,
+        /// Source.
+        src: Reg,
+    },
+    /// Releases the values of `count` registers starting at `start`.
+    Clear {
+        /// First register.
+        start: Reg,
+        /// How many.
+        count: u32,
+    },
+    /// `dst = a op b`
+    Bin {
+        /// Operator.
+        op: BinOp,
+        /// Destination.
+        dst: Reg,
+        /// Left.
+        a: Reg,
+        /// Right.
+        b: Reg,
+    },
+    /// `dst = -src`
+    Neg {
+        /// Destination.
+        dst: Reg,
+        /// Source.
+        src: Reg,
+    },
+    /// `dst = not src`
+    Not {
+        /// Destination.
+        dst: Reg,
+        /// Source.
+        src: Reg,
+    },
+    /// Continues at `to`.
+    Jump {
+        /// Instruction index.
+        to: usize,
+    },
+    /// Continues at `to` when `cond` is `false`.
+    JumpIfFalse {
+        /// Condition register.
+        cond: Reg,
+        /// Instruction index.
+        to: usize,
+    },
+    /// Continues at `to` when `cond` is `true`.
+    JumpIfTrue {
+        /// Condition register.
+        cond: Reg,
+        /// Instruction index.
+        to: usize,
+    },
+    /// Calls a function; the arguments are moved out of consecutive registers.
+    Call {
+        /// Function index.
+        func: u32,
+        /// Where the result goes.
+        dst: Reg,
+        /// First argument register.
+        args: Reg,
+        /// Argument count.
+        argc: u32,
+    },
+    /// Leaves the function. `None` returns nothing.
+    Return {
+        /// Result register.
+        src: Option<Reg>,
+    },
+    /// Builds a list or a record from consecutive registers.
+    Pack {
+        /// Destination.
+        dst: Reg,
+        /// First element.
+        start: Reg,
+        /// How many.
+        count: u32,
+        /// `true` for a record.
+        record: bool,
+    },
+    /// Joins the text form of consecutive registers.
+    Concat {
+        /// Destination.
+        dst: Reg,
+        /// First part.
+        start: Reg,
+        /// How many.
+        count: u32,
+        /// Enum names used to print each part, `None` for other types.
+        enums: Vec<Option<u32>>,
+    },
+    /// `dst = obj.field` or `dst = list[index]`
+    Get {
+        /// Destination.
+        dst: Reg,
+        /// Record or list.
+        obj: Reg,
+        /// What to read.
+        step: Step,
+    },
+    /// `dst` = whether `index` has reached the length of `list`.
+    AtEnd {
+        /// Destination.
+        dst: Reg,
+        /// List.
+        list: Reg,
+        /// Position.
+        index: Reg,
+    },
+    /// Writes into a variable, copying shared data on the way (copy-on-write).
+    Set {
+        /// Variable.
+        root: Reg,
+        /// Path inside it.
+        path: Vec<Step>,
+        /// New value.
+        src: Reg,
+    },
+    /// Appends to a list inside a variable.
+    Push {
+        /// Variable.
+        root: Reg,
+        /// Path to the list.
+        path: Vec<Step>,
+        /// Value.
+        src: Reg,
+    },
+    /// Writes one line to the output.
+    Print {
+        /// Value.
+        src: Reg,
+        /// Enum names used to print it, if it is an enum.
+        enum_id: Option<u32>,
+    },
+}
+
+/// A compiled function.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Function {
+    /// Name, for error messages.
+    pub name: String,
+    /// Registers a frame needs; parameters come first.
+    pub registers: u32,
+    /// Instructions.
+    pub code: Vec<Instr>,
+    /// Source line of each instruction.
+    pub lines: Vec<u32>,
+}
+
+/// A compiled program.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Program {
+    /// Functions; index 0 holds the top-level statements.
+    pub functions: Vec<Function>,
+    /// Constants.
+    pub constants: Vec<Value>,
+    /// Case names of each enum.
+    pub enums: Vec<Vec<String>>,
+}

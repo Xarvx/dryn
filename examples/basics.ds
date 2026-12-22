@@ -26,4 +26,4 @@ tasks = add(tasks, "Write the parser")
 
 for task in tasks:
     if visible(task, Filter.pending):
-        show("- {task.title}")
+        print("- {task.title}")
