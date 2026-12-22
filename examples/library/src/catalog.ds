@@ -1,0 +1,46 @@
+## Books, members and loans of a small library.
+
+pub enum Genre:
+    novel
+    science
+    history
+
+pub type Book:
+    pub title: Text
+    pub genre: Genre
+    pub pages: Int
+
+pub ref type Member:
+    pub name: Text
+    pub fines: Int = 0
+    borrowed: List[Text] = []
+
+    pub fn count(self) -> Int:
+        return borrowed.len()
+
+    pub fn has(self, title: Text) -> Bool:
+        for item in borrowed:
+            if item == title: return true
+        return false
+
+    pub fn take(mut self, title: Text):
+        borrowed.push(title)
+
+    pub fn give_back(mut self, title: Text):
+        var rest: List[Text] = []
+        for item in borrowed:
+            if item != title: rest.push(item)
+        borrowed = rest
+
+# A type with private fields is built by its own file.
+pub fn join(name: Text) -> Member:
+    return Member(name = name)
+
+pub choice Problem:
+    unknown_book(Text)
+    already_lent(Text, Text)
+    too_many(Int)
+    not_borrowed(Text)
+
+pub const LIMIT = 2
+pub const DAILY_FINE = 5

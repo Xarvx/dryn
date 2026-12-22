@@ -6,13 +6,23 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 129 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 131 tests pass.
 
 `dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` and `ref type` with methods, `weak` fields, `drop`, optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
 
 ## Not done
 
 Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, anonymous functions, the standard library (`ui`, `files`, ...) and type checks in the bytecode verifier. Using one gives an error that says it is not supported.
+
+## Demo and what is left to close M2
+
+`dryn run examples/library` is the demo: a small library in three files. Its output is checked by a test.
+
+Left, from `docs/roadmap.md`: `Map`, and round-trip tests between text and AST (they need code that writes an AST back as text).
+
+Found while writing the demo:
+- Every type with private fields needs a `pub` function in its file to create it.
+- Lists have no way to remove or look for an element; the specification defines none.
 
 ## Bytecode verifier
 

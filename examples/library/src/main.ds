@@ -1,0 +1,67 @@
+## Milestone M2 demo: a small library on the console.
+
+import catalog
+from catalog import Book, Member, Genre
+from desk import Desk, explain, open_desk
+
+fn books() -> List[Book]:
+    return [
+        Book(title = "Pedro Paramo", genre = Genre.novel, pages = 124),
+        Book(title = "Cosmos", genre = Genre.science, pages = 365),
+        Book(title = "Ficciones", genre = Genre.novel, pages = 174),
+        Book(title = "SPQR", genre = Genre.history, pages = 608),
+    ]
+
+fn label(genre: Genre) -> Text:
+    match genre:
+        novel: return "novel"
+        science: return "science"
+        history: return "history"
+
+fn lend(desk: Desk, member: Member, title: Text, days: Int):
+    try:
+        let pages = desk.lend(member, title, days)
+        print("{member.name} takes {title} ({pages} pages)")
+    catch problem:
+        print("{member.name}: {explain(problem)}")
+
+fn receive(desk: Desk, member: Member, title: Text, day: Int):
+    try:
+        let fine = desk.receive(member, title, day)
+        if fine == 0:
+            print("{member.name} returns {title} on time")
+        else:
+            print("{member.name} returns {title} late, fine {fine}")
+    catch problem:
+        print("{member.name}: {explain(problem)}")
+
+let desk = open_desk(books())
+let ana = catalog.join("Ana")
+let luis = catalog.join("Luis")
+
+print("Catalog:")
+var total = 0
+for book in desk.books:
+    print("- {book.title}, {label(book.genre)}")
+    total += book.pages
+print("{desk.books.len()} books, {total} pages")
+
+print("Day 1:")
+lend(desk, ana, "Cosmos", 7)
+lend(desk, ana, "Ficciones", 14)
+lend(desk, ana, "SPQR", 7)
+lend(desk, luis, "Cosmos", 7)
+lend(desk, luis, "Rayuela", 7)
+lend(desk, luis, "SPQR", 21)
+
+print("Day 10:")
+receive(desk, ana, "Cosmos", 10)
+receive(desk, ana, "Ficciones", 10)
+receive(desk, ana, "SPQR", 10)
+lend(desk, luis, "Cosmos", 24)
+
+if let holder = desk.borrower("Cosmos"):
+    print("Cosmos is with {holder.name}, who has {holder.count()} of {catalog.LIMIT}")
+
+print("Fines: {ana.name} {ana.fines}, {luis.name} {luis.fines}")
+print("Loans pending: {desk.pending()}")

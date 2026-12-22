@@ -26,9 +26,12 @@ pub(crate) fn entry(path: &str) -> Result<String, String> {
         ));
     }
     let file = if path == "." {
-        PathBuf::from(ENTRY)
+        PathBuf::from_iter(ENTRY.split('/'))
     } else {
-        given.join(ENTRY)
+        given
+            .components()
+            .chain(Path::new(ENTRY).components())
+            .collect()
     };
     Ok(file.to_string_lossy().into_owned())
 }

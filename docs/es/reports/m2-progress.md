@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 9d1c6b6b107a0df6 -->
+<!-- source: docs/reports/m2-progress.md | hash: aefe0764a46d7fa1 -->
 
 # Avance de M2
 
@@ -8,13 +8,23 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 129 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 131 pruebas.
 
 `dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
 ## Sin hacer
 
 El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, funciones anónimas, la biblioteca estándar (`ui`, `files`, ...) y la comprobación de tipos en el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
+
+## Demo y lo que falta para cerrar M2
+
+`dryn run examples/library` es la demo: una biblioteca pequeña en tres archivos. Una prueba comprueba su salida.
+
+Falta, según `docs/roadmap.md`: `Map`, y las pruebas de ida y vuelta entre texto y AST (necesitan código que vuelva a escribir un AST como texto).
+
+Lo que salió al escribir la demo:
+- Cada tipo con campos privados necesita una función `pub` en su archivo para crearlo.
+- Las listas no tienen forma de quitar ni de buscar un elemento; la especificación no define ninguna.
 
 ## Verificador de bytecode
 

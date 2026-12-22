@@ -1,0 +1,62 @@
+## The desk: it lends and receives books.
+
+from catalog import Book, Member, Problem, LIMIT, DAILY_FINE
+
+pub type Loan:
+    pub title: Text
+    pub member: Member
+    pub days: Int
+
+pub ref type Desk:
+    pub books: List[Book]
+    loans: List[Loan] = []
+
+    pub fn find(self, title: Text) -> Book?:
+        for book in books:
+            if book.title == title: return book
+        return none
+
+    pub fn borrower(self, title: Text) -> Member?:
+        for loan in loans:
+            if loan.title == title: return loan.member
+        return none
+
+    pub fn lend(mut self, member: Member, title: Text, days: Int) -> Int fails Problem:
+        if let book = self.find(title):
+            if let other = self.borrower(title):
+                fail Problem.already_lent(title, other.name)
+            if member.count() >= LIMIT:
+                fail Problem.too_many(LIMIT)
+            member.take(title)
+            loans.push(Loan(title = title, member = member, days = days))
+            return book.pages
+        fail Problem.unknown_book(title)
+
+    pub fn receive(mut self, member: Member, title: Text, day: Int) -> Int fails Problem:
+        if not member.has(title):
+            fail Problem.not_borrowed(title)
+        var fine = 0
+        var open: List[Loan] = []
+        for loan in loans:
+            if loan.title == title:
+                if day > loan.days:
+                    fine = (day - loan.days) * DAILY_FINE
+            else:
+                open.push(loan)
+        loans = open
+        member.give_back(title)
+        member.fines += fine
+        return fine
+
+    pub fn pending(self) -> Int:
+        return loans.len()
+
+pub fn open_desk(books: List[Book]) -> Desk:
+    return Desk(books = books)
+
+pub fn explain(problem: Problem) -> Text:
+    match problem:
+        unknown_book(title): return "we do not have {title}"
+        already_lent(title, name): return "{title} is with {name}"
+        too_many(limit): return "no more than {limit} books at once"
+        not_borrowed(title): return "{title} was not borrowed"

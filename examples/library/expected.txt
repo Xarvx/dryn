@@ -1,0 +1,21 @@
+Catalog:
+- Pedro Paramo, novel
+- Cosmos, science
+- Ficciones, novel
+- SPQR, history
+4 books, 1271 pages
+Day 1:
+Ana takes Cosmos (365 pages)
+Ana takes Ficciones (174 pages)
+Ana: no more than 2 books at once
+Luis: Cosmos is with Ana
+Luis: we do not have Rayuela
+Luis takes SPQR (608 pages)
+Day 10:
+Ana returns Cosmos late, fine 15
+Ana returns Ficciones on time
+Ana: SPQR was not borrowed
+Luis takes Cosmos (365 pages)
+Cosmos is with Luis, who has 2 of 2
+Fines: Ana 15, Luis 0
+Loans pending: 2
