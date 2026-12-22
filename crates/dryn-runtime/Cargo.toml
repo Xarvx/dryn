@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-pack = { path = "../dryn-pack", version = "0.0.0" }
 dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
 dryn-render = { path = "../dryn-render", version = "0.0.0" }
 dryn-ui = { path = "../dryn-ui", version = "0.0.0" }

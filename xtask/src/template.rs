@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Zlib
+
+//! `cargo xtask template`: the runtime as a template for `dryn export`.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+use dryn_pack::Target;
+
+const TRIPLE: &str = "x86_64-pc-windows-msvc";
+
+fn output(command: &mut Command) -> Result<String, String> {
+    let output = command.output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    String::from_utf8(output.stdout).map_err(|e| e.to_string())
+}
+
+fn cargo(root: &Path) -> Command {
+    let mut cargo = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    cargo.current_dir(root);
+    cargo
+}
+
+/// The folder where cargo unpacked a library.
+fn sources(library: &str) -> Option<PathBuf> {
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home.or_else(|| Some(std::env::home_dir()?.join(".cargo")))?;
+    let mut registries = fs::read_dir(home.join("registry/src")).ok()?.flatten();
+    registries.find_map(|r| Some(r.path().join(library)).filter(|p| p.is_dir()))
+}
+
+/// The license files of a folder, in order.
+fn licenses(folder: &Path) -> Vec<String> {
+    let mut files: Vec<PathBuf> = fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().to_uppercase();
+            [
+                "LICENSE",
+                "LICENCE",
+                "COPYING",
+                "COPYRIGHT",
+                "NOTICE",
+                "UNLICENSE",
+            ]
+            .iter()
+            .any(|start| name.starts_with(start))
+        })
+        .map(|e| e.path())
+        .collect();
+    files.sort();
+    let text = |path| Some(fs::read_to_string(path).ok()?.replace("\r\n", "\n"));
+    files.iter().filter_map(text).collect()
+}
+
+/// The standard text, for libraries that name this license but do not include it.
+const MIT: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.";
+
+/// What is known about a library that brings no license file: who made it and where it is.
+fn without_file(library: &str, license: &str) -> Result<String, String> {
+    let folder = sources(library).ok_or_else(|| format!("cannot find the files of {library}"))?;
+    let manifest = fs::read_to_string(folder.join("Cargo.toml")).map_err(|e| e.to_string())?;
+    let value = |key: &str| {
+        let (_, rest) = manifest.split_once(&format!("\n{key} = "))?;
+        let end = if rest.starts_with('[') { ']' } else { '\n' };
+        let value = rest.split(end).next()?.replace(['[', '"', '\n'], "");
+        Some(value.trim().trim_end_matches(',').to_owned())
+    };
+    let authors = value("authors").unwrap_or_else(|| "its contributors".to_owned());
+    let place = value("repository").unwrap_or_default();
+    Ok(format!(
+        "{library} ({license})\n  Copyright {authors}\n  {place}\n"
+    ))
+}
+
+/// The licenses of everything that ends up in the runtime. Equal texts appear once.
+fn third_party(root: &Path) -> Result<String, String> {
+    let tree = output(cargo(root).args([
+        "tree",
+        "--package=dryn-runtime",
+        "--edges=normal,no-proc-macro",
+        "--prefix=none",
+        "--format={p}|{l}",
+        "--target",
+        TRIPLE,
+    ]))?;
+    let mut libraries: Vec<(String, String)> = tree
+        .lines()
+        .filter_map(|line| {
+            let (package, license) = line.trim_end_matches(" (*)").split_once('|')?;
+            let (name, version) = package.split_once(" v")?;
+            // Our own have a path after the version.
+            (!version.contains(' ')).then(|| (format!("{name}-{version}"), license.to_owned()))
+        })
+        .collect();
+    libraries.sort();
+    libraries.dedup();
+
+    let mut texts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut add = |text: String, who: &str| texts.entry(text).or_default().push(who.to_owned());
+    let mut list = String::new();
+    let mut missing = String::new();
+    for (library, license) in &libraries {
+        list.extend(["  ", library, " - ", license, "\n"]);
+        let found = sources(library).map_or_else(Vec::new, |f| licenses(&f));
+        if found.is_empty() {
+            missing += &without_file(library, license)?;
+        }
+        for text in found {
+            add(text, library);
+        }
+    }
+    let read = |path: PathBuf| {
+        fs::read_to_string(&path)
+            .map(|t| t.replace("\r\n", "\n"))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    add(read(root.join("LICENSE"))?, "Dryn");
+    let font = "crates/dryn-text/fonts/NotoSans-OFL.txt";
+    add(read(root.join(font))?, "Noto Sans (font)");
+    let rust = output(cargo(root).env_remove("CARGO").args(["-V"]))?;
+    let mut out = format!(
+        "This app is made with Dryn and contains the software listed here.\n\n\
+         Libraries:\n{list}  Rust standard library ({}) - MIT OR Apache-2.0\n  \
+         Noto Sans (font) - OFL-1.1\n",
+        rust.trim()
+    );
+    let mut texts: Vec<_> = texts.into_iter().collect();
+    texts.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    for (text, who) in texts {
+        let line = "=".repeat(80);
+        let who = who.join(", ");
+        out.extend([
+            "\n",
+            &line,
+            "\n",
+            &who,
+            "\n",
+            &line,
+            "\n\n",
+            text.trim(),
+            "\n",
+        ]);
+    }
+    let line = "=".repeat(80);
+    let intro = "Libraries that name their license without including its text. The text of \
+                 Apache-2.0 is above and the one of MIT is below.";
+    out.extend([
+        "\n", &line, "\n", intro, "\n", &line, "\n\n", &missing, "\n", MIT, "\n",
+    ]);
+    Ok(out)
+}
+
+fn make(root: &Path) -> Result<PathBuf, String> {
+    if !cfg!(all(windows, target_arch = "x86_64")) {
+        return Err("only the template of 64-bit Windows exists, and it is made there".to_owned());
+    }
+    let status = cargo(root)
+        .args(["build", "--release", "--package=dryn-runtime"])
+        .status();
+    if !status.map_err(|e| e.to_string())?.success() {
+        return Err("the runtime does not compile".to_owned());
+    }
+    let target = std::env::var_os("CARGO_TARGET_DIR");
+    let target = target.map_or_else(|| root.join("target"), PathBuf::from);
+    let runtime = target.join("release/dryn-runtime.exe");
+    let runtime = fs::read(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
+    let home = dryn_pack::home().ok_or("cannot find the user folder; set `DRYN_HOME`")?;
+    let folder = dryn_pack::folder(&home, Target::WindowsX64);
+    dryn_pack::seal(
+        &folder,
+        Target::WindowsX64,
+        dryn_vm::BYTECODE_VERSION,
+        &runtime,
+        &third_party(root)?,
+    )
+    .map_err(|e| format!("{}: {e}", folder.display()))?;
+    Ok(folder)
+}
+
+pub(crate) fn template(root: &Path) -> ExitCode {
+    match make(root) {
+        Ok(folder) => {
+            println!("template: {}", folder.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("template: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -2,13 +2,15 @@
 
 //! Instructions and programs.
 
+use serde::{Deserialize, Serialize};
+
 use crate::Value;
 
 /// A register of the current frame.
 pub type Reg = u32;
 
 /// Binary operators. Operand types are checked by the compiler.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BinOp {
     /// `+`
     Add,
@@ -35,7 +37,7 @@ pub enum BinOp {
 }
 
 /// One step from a value to something inside it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Step {
     /// A field of a record, by position.
     Field(u32),
@@ -44,7 +46,7 @@ pub enum Step {
 }
 
 /// Where a failed call continues in the caller.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnError {
     /// Instruction index.
     pub to: usize,
@@ -53,7 +55,7 @@ pub struct OnError {
 }
 
 /// One instruction.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Instr {
     /// `dst = constants[k]`
     Const {
@@ -339,7 +341,7 @@ pub enum Instr {
 }
 
 /// What a view does on an event of a component it places.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Listener {
     /// Position among the events of the component.
     pub event: u32,
@@ -352,7 +354,7 @@ pub struct Listener {
 }
 
 /// What a program can ask the host to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Native {
     /// Asks the user for a file to open. Gives its path, or `none`.
     PickOpen,
@@ -395,7 +397,7 @@ impl Native {
 }
 
 /// The engine widgets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Widget {
     /// A piece of text.
     Text,
@@ -418,7 +420,7 @@ pub enum Widget {
 }
 
 /// Properties of widgets.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Property {
     /// The text a widget shows, or that a field edits.
     Value,
@@ -451,7 +453,7 @@ pub enum Property {
 }
 
 /// Events a widget can answer to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Trigger {
     /// `on click`
     Click,
@@ -471,7 +473,7 @@ impl Trigger {
 }
 
 /// A compiled function.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[allow(clippy::struct_excessive_bools)] // They are independent facts, not a state machine.
 pub struct Function {
     /// Name, for error messages.
@@ -499,7 +501,7 @@ pub struct Function {
 }
 
 /// A `ref type`.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Class {
     /// Name, for reports.
     pub name: String,
@@ -512,7 +514,7 @@ pub struct Class {
 }
 
 /// A component.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Component {
     /// Takes the props and returns the component with its first state.
     pub create: u32,
@@ -529,7 +531,7 @@ pub struct Component {
 }
 
 /// A value known before the program runs.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Constant {
     /// `none`
     Unit,
@@ -559,7 +561,7 @@ impl From<&Constant> for Value {
 }
 
 /// A compiled program.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Program {
     /// Functions; index 0 holds the top-level statements.
     pub functions: Vec<Function>,

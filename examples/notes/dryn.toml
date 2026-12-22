@@ -1,0 +1,9 @@
+[app]
+id = "com.example.notes"
+name = { en = "Notepad", es = "Bloc de notas" }
+version = "0.1.0"
+entry = "main.Notes"
+
+[i18n]
+default = "es"
+languages = ["es"]

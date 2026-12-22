@@ -8,5 +8,21 @@ rust-version.workspace = true
 authors.workspace = true
 publish = false
 
+[features]
+# What `dryn export` needs. The runtime only reads payloads.
+export = ["dep:editpe", "dep:sha2", "dep:toml_edit"]
+
+[dependencies]
+dryn-core = { path = "../dryn-core", version = "0.0.0" }
+blake3 = "1.8"
+ciborium = "0.2"
+crc32fast = "1.5"
+editpe = { version = "0.2.4", default-features = false, features = ["std"], optional = true }
+serde = { version = "1", features = ["derive"] }
+sha2 = { version = "0.11", optional = true }
+thiserror = "2"
+toml_edit = { version = "0.25.22", default-features = false, features = ["parse"], optional = true }
+zstd = { version = "0.14", default-features = false }
+
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 859c299a63684eb1 -->
+<!-- source: docs/reports/m3-progress.md | hash: 18578030cc7dfd3a -->
 
 # Avance de M3
 
@@ -29,7 +29,7 @@ Varios contadores, cada uno un componente con su propio estado: `cargo run --rel
 
 Una lista de tareas, con un campo de texto y una lista que se desplaza: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
 
-Un bloc de notas que abre y guarda archivos de texto: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
+Un bloc de notas que abre y guarda archivos de texto: `cargo run --release -p dryn-cli -- run examples/notes`.
 
 El mismo contador escrito en Rust es `cargo run --release -p dryn-ui --example counter`; añade `-- --cpu` para dibujar con la CPU.
 

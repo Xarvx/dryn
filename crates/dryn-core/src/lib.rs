@@ -9,3 +9,5 @@ mod event;
 pub use event::{Event, Key, Move};
 mod semantic;
 pub use semantic::{Area, FieldText, Letter, Piece, Request, Role, Semantic, Semantics};
+mod payload;
+pub use payload::{PayloadSource, ReadAt};

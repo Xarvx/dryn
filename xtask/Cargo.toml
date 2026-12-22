@@ -1,12 +1,16 @@
 [package]
 name = "xtask"
 version = "0.0.0"
-description = "Repository tasks (`cargo xtask docs-sync`)."
+description = "Repository tasks (`cargo xtask docs-sync`, `cargo xtask template`)."
 license.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 authors.workspace = true
 publish = false
+
+[dependencies]
+dryn-pack = { path = "../crates/dryn-pack", version = "0.0.0", features = ["export"] }
+dryn-vm = { path = "../crates/dryn-vm", version = "0.0.0" }
 
 [lints]
 workspace = true

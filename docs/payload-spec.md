@@ -89,7 +89,7 @@ Rules:
 | `toc_offset` | 8 | Position of the index |
 | `toc_len` | 8 | Size of the index |
 | `toc_hash` | 16 | Truncated BLAKE3 hash of the index |
-| `reserved` | 6 | Zeros |
+| `reserved` | 8 | Zeros |
 
 - Integers are little-endian.
 - The rest of the header is reserved for growth.

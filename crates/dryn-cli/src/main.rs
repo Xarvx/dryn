@@ -2,6 +2,7 @@
 
 //! The `dryn` command line interface.
 
+mod export;
 mod project;
 
 use std::io::Write;
@@ -18,11 +19,15 @@ const MAX_SOURCE_BYTES: u64 = 4 * 1024 * 1024;
 /// The parser and compiler are recursive; this covers the deepest code the parser accepts.
 const COMPILER_STACK: usize = 64 * 1024 * 1024;
 
+/// Size of the window of an app, in logical pixels.
+const WINDOW: (u32, u32) = (800, 600);
+
 const USAGE: &str = "usage:
   dryn new <name>
   dryn run [file.ds | project]
   dryn check [file.ds | project]...
   dryn fmt [--check] [file.ds | folder]...
+  dryn export windows [project]
   dryn --version";
 
 fn read(path: &str) -> Result<String, String> {
@@ -174,8 +179,8 @@ fn run(entry: &Entry) -> Outcome {
 fn open(built: &Built) -> ExitCode {
     let options = dryn_platform::Options {
         title: built.title.clone(),
-        width: 800,
-        height: 600,
+        width: WINDOW.0,
+        height: WINDOW.1,
         force_cpu: false,
     };
     let out = Box::new(std::io::stdout());
@@ -246,6 +251,9 @@ fn command(args: &[String]) -> Outcome {
         }
         Some((cmd, paths)) if cmd == "run" && paths.len() <= 1 => {
             return with_entries(paths, |files| run(&files[0]));
+        }
+        Some((cmd, [target, project @ ..])) if cmd == "export" && project.len() <= 1 => {
+            export::export(target, project.first().map_or(".", String::as_str))
         }
         Some((cmd, rest)) if cmd == "fmt" => project::fmt(rest),
         _ => {

@@ -2,11 +2,14 @@
 
 //! Repository tasks for Dryn.
 //!
-//! Usage: `cargo xtask docs-sync [--write]`
+//! Usage: `cargo xtask docs-sync [--write]` or `cargo xtask template`
 //!
 //! `docs-sync` checks that every canonical (English) document has a Spanish mirror
 //! under `docs/es/`, and that the mirror records the current hash of its source.
-//! Only the standard library is used.
+//!
+//! `template` compiles the runtime of this system and puts it where `dryn export` looks for it.
+
+mod template;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -154,8 +157,11 @@ fn repo_root() -> PathBuf {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["template"] {
+        return template::template(&repo_root());
+    }
     if args.first().map(String::as_str) != Some("docs-sync") {
-        eprintln!("usage: cargo xtask docs-sync [--write]");
+        eprintln!("usage: cargo xtask docs-sync [--write] | template");
         return ExitCode::from(2);
     }
     let write = args.iter().any(|a| a == "--write");

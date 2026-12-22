@@ -1,4 +1,4 @@
-<!-- source: docs/payload-spec.md | hash: 4759d55c23fb41bf -->
+<!-- source: docs/payload-spec.md | hash: 756e12df0d8e5965 -->
 
 # Payload y plantillas de Dryn (borrador 0.2)
 
@@ -91,7 +91,7 @@ Reglas:
 | `toc_offset` | 8 | Posición del índice |
 | `toc_len` | 8 | Tamaño del índice |
 | `toc_hash` | 16 | Hash BLAKE3 truncado del índice |
-| `reserved` | 6 | Ceros |
+| `reserved` | 8 | Ceros |
 
 - Enteros en little-endian.
 - El resto de la cabecera queda reservado para crecer.

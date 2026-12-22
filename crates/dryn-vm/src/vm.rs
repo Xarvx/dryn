@@ -34,11 +34,11 @@ pub struct RuntimeError {
 
 impl fmt::Display for RuntimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "error[{}] line {}: {}",
-            self.code, self.line, self.message
-        )
+        // An exported app does not carry the lines.
+        match self.line {
+            0 => write!(f, "error[{}]: {}", self.code, self.message),
+            line => write!(f, "error[{}] line {line}: {}", self.code, self.message),
+        }
     }
 }
 

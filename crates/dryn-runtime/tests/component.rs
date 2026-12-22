@@ -632,7 +632,10 @@ fn some(text: &str) -> Answer {
 #[test]
 fn the_notes_example_opens_and_saves() {
     let mut out = Vec::new();
-    let mut app = start_with_modules(include_str!("../../../examples/notes.ds"), &mut out);
+    let mut app = start_with_modules(
+        include_str!("../../../examples/notes/src/main.ds"),
+        &mut out,
+    );
     app.event(Event::Key(Key::BackTab));
     write(&mut app, "uno");
     app.event(Event::Key(Key::Enter));

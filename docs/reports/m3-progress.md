@@ -27,7 +27,7 @@ Several counters, each one a component with its own state: `cargo run --release 
 
 A list of tasks, with a text field and a list that scrolls: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
 
-A notepad that opens and saves text files: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
+A notepad that opens and saves text files: `cargo run --release -p dryn-cli -- run examples/notes`.
 
 The same counter written in Rust is `cargo run --release -p dryn-ui --example counter`; add `-- --cpu` to draw on the CPU.
 

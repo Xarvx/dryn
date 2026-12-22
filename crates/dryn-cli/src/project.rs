@@ -5,6 +5,7 @@
 //! The layout follows section 3 of `docs/tooling-spec.md`. A new project is a console program that
 //! starts at `src/main.ds`.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -27,6 +28,20 @@ pub(crate) struct Entry {
     pub(crate) component: Option<String>,
     /// Name to show.
     pub(crate) title: String,
+    /// What `dryn.toml` says about the app. A file on its own has none.
+    pub(crate) app: Option<App>,
+}
+
+/// What only an exported app needs.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct App {
+    pub(crate) id: Option<String>,
+    pub(crate) version: Option<String>,
+    /// The name in each language.
+    pub(crate) names: BTreeMap<String, String>,
+    pub(crate) languages: Vec<String>,
+    /// The language it was written in.
+    pub(crate) language: String,
 }
 
 /// The entry for `path`: that file, or what the project in that folder says.
@@ -44,6 +59,7 @@ pub(crate) fn entry(path: &str) -> Result<Entry, String> {
         module: name.clone(),
         component: None,
         title: name,
+        app: None,
     })
 }
 
@@ -71,6 +87,7 @@ fn project(folder: &Path, shown: &str) -> Result<Entry, String> {
         module: manifest.module,
         component: manifest.component,
         title: manifest.name,
+        app: Some(manifest.app),
     })
 }
 
@@ -80,6 +97,7 @@ struct Manifest {
     name: String,
     module: String,
     component: Option<String>,
+    app: App,
 }
 
 impl Manifest {
@@ -119,10 +137,36 @@ impl Manifest {
                 names.get(language).or_else(first)?.as_str()
             }),
         };
+        let name = name.ok_or("`name` must be a text, or one text per language")?;
+        let text = |key: &str| match app.get(key) {
+            None => Ok(None),
+            Some(value) => match value.as_str() {
+                Some(value) => Ok(Some(value.to_owned())),
+                None => Err(format!("`{key}` must be a text")),
+            },
+        };
+        let names = app.get("name").and_then(|n| n.as_table_like());
+        let mut names: BTreeMap<String, String> = names
+            .into_iter()
+            .flat_map(|names| names.iter())
+            .filter_map(|(tag, name)| Some((tag.to_owned(), name.as_str()?.to_owned())))
+            .collect();
+        names
+            .entry(language.to_owned())
+            .or_insert_with(|| name.to_owned());
+        let languages = document
+            .get("i18n")
+            .and_then(|i| i.get("languages")?.as_array())
+            .map(|all| all.iter().filter_map(|l| Some(l.as_str()?.to_owned())));
         Ok(Self {
-            name: name
-                .ok_or("`name` must be a text, or one text per language")?
-                .to_owned(),
+            app: App {
+                id: text("id")?,
+                version: text("version")?,
+                names,
+                languages: languages.map_or_else(|| vec![language.to_owned()], Iterator::collect),
+                language: language.to_owned(),
+            },
+            name: name.to_owned(),
             module: module.to_owned(),
             component: component.map(str::to_owned),
         })
@@ -296,6 +340,7 @@ mod tests {
             "[app]\nentry = \"C:/x\"\n",
             "[app]\nname = 3\n",
             "[app]\nname = {}\n",
+            "[app]\nversion = 1.0\n",
         ] {
             assert!(parts(wrong).is_err(), "{wrong}");
         }
