@@ -445,7 +445,7 @@ These figures are initial goals. Measure them and adjust with real data.
 | Metric | Goal |
 |---|---|
 | CPU with an idle app | ~0 % |
-| Memory of an empty app on desktop | Less than 40 MB |
+| Memory of an empty app on desktop | Less than 150 MB with the GPU, 40 MB with the CPU (record 0018) |
 | Cold start of a simple app | Less than 300 ms |
 | Frame time in normal use | Less than 8 ms (for 120 Hz) |
 | Virtualized list of 100,000 items | Stable 60 fps |
@@ -501,6 +501,7 @@ If a prototype fails, the decision is reviewed before continuing.
 
 - **[Decided]** (record 0017) Libraries: `winit`, `wgpu`, `tiny-skia` with `softbuffer`, `cosmic-text`, `taffy`, `accesskit`; bundled font Noto Sans.
 - **[Decided]** (record 0009) The default adapter is the low-power GPU; a project setting asks for high performance.
+- **[Decided]** (record 0018) Apps draw with the GPU by default; a project setting asks for the CPU. **[Open]** its name.
 - **[Decided]** (record 0009) On Windows the default `wgpu` backend is Direct3D 12.
 - **[Decided]** (record 0009) Virtual lists may cost about 12 bytes of memory per row.
 - **[Decided]** (record 0008) The default font may use the SIL OFL 1.1.

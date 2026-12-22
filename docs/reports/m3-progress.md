@@ -22,11 +22,13 @@ The same demo written in Rust is `cargo run --release -p dryn-ui --example count
 
 `docs/dscript-spec.md` does not say these; they wait for approval:
 
-- The app is the only `pub component` of the entry file. Two are an error (`E0405`).
+- When a file runs on its own, the app is its only `pub component`. Two are an error (`E0405`).
 - A view has one widget at the top (`E0404`).
 - A view cannot change the state, not even through a function (`E0406`).
 - A component does not write `self`: it uses its states and functions by name.
 - A run-time error closes the app and prints the error.
+
+**Difference with the specification:** in a project, `docs/tooling-spec.md` names the app in `dryn.toml` (`entry = "main.Notepad"`). `dryn run` does not read that yet and uses the rule above; the window title does not use the `name` of the project either.
 
 ## Measurements
 
@@ -48,9 +50,9 @@ The Counter, written in Rust, works in a real window: clicks and keys sent to th
 
 The Counter in DScript, also driven with clicks and keys in a real 800 x 600 window, uses 135 to 144 MB with the GPU (two runs, right after the clicks). `dryn.exe`, which includes the compiler, is 11.2 MB.
 
-## Problem: memory
+## Memory
 
-`docs/render-spec.md` asks for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. **[Open]** The project owner postponed the choice until the Counter app existed; it now does, so the choice is due.
+`docs/render-spec.md` asked for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. Decided in record 0018: the GPU stays as the default and its goal is 150 MB. The setting to choose the CPU does not exist yet.
 
 ## Not done
 

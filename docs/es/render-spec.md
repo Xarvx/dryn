@@ -1,4 +1,4 @@
-<!-- source: docs/render-spec.md | hash: 9af9bb7d5365d5c3 -->
+<!-- source: docs/render-spec.md | hash: 6b9b61664471b974 -->
 
 # Renderizador, diseño e interfaz de Dryn (borrador 0.2)
 
@@ -447,7 +447,7 @@ Estas cifras son metas iniciales. Mídelas y ajústalas con datos reales.
 | Métrica | Meta |
 |---|---|
 | CPU con la app quieta | ~0 % |
-| Memoria de una app vacía en escritorio | Menos de 40 MB |
+| Memoria de una app vacía en escritorio | Menos de 150 MB con la GPU, 40 MB con la CPU (registro 0018) |
 | Arranque en frío de una app simple | Menos de 300 ms |
 | Tiempo de fotograma en uso normal | Menos de 8 ms (para 120 Hz) |
 | Lista virtualizada de 100 000 elementos | 60 fps estables |
@@ -503,6 +503,7 @@ Si un prototipo falla, se revisa la decisión antes de seguir.
 
 - **[Decidido]** (registro 0017) Bibliotecas: `winit`, `wgpu`, `tiny-skia` con `softbuffer`, `cosmic-text`, `taffy`, `accesskit`; fuente incluida Noto Sans.
 - **[Decidido]** (registro 0009) El adaptador por defecto es la GPU de bajo consumo; un ajuste de proyecto pide alto rendimiento.
+- **[Decidido]** (registro 0018) Las apps dibujan con la GPU por defecto; un ajuste de proyecto pide la CPU. **[Abierto]** su nombre.
 - **[Decidido]** (registro 0009) En Windows el backend de `wgpu` por defecto es Direct3D 12.
 - **[Decidido]** (registro 0009) Las listas virtuales pueden costar unos 12 bytes de memoria por fila.
 - **[Decidido]** (registro 0008) La fuente por defecto puede usar la SIL OFL 1.1.

@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 2efede19076402db -->
+<!-- source: docs/reports/m3-progress.md | hash: 0267fdbdbe17e769 -->
 
 # Avance de M3
 
@@ -24,11 +24,13 @@ La misma demo escrita en Rust es `cargo run --release -p dryn-ui --example count
 
 `docs/dscript-spec.md` no las dice; esperan aprobación:
 
-- La app es el único `pub component` del archivo de entrada. Dos son un error (`E0405`).
+- Cuando se ejecuta un archivo suelto, la app es su único `pub component`. Dos son un error (`E0405`).
 - Una vista tiene un solo widget arriba del todo (`E0404`).
 - Una vista no puede cambiar el estado, ni siquiera a través de una función (`E0406`).
 - Un componente no escribe `self`: usa sus estados y funciones por su nombre.
 - Un error en ejecución cierra la app y muestra el error.
+
+**Diferencia con la especificación:** en un proyecto, `docs/tooling-spec.md` nombra la app en `dryn.toml` (`entry = "main.Notepad"`). `dryn run` todavía no lo lee y usa la regla anterior; el título de la ventana tampoco usa el `name` del proyecto.
 
 ## Medidas
 
@@ -50,9 +52,9 @@ El Contador, escrito en Rust, funciona en una ventana real: los clics y las tecl
 
 El Contador en DScript, probado también con clics y teclas en una ventana real de 800 x 600, usa de 135 a 144 MB con la GPU (dos ejecuciones, justo después de los clics). `dryn.exe`, que incluye el compilador, ocupa 11,2 MB.
 
-## Problema: memoria
+## Memoria
 
-`docs/render-spec.md` pide menos de **40 MB** para una app vacía de escritorio. Con la GPU es unas tres veces más. Con la CPU sobra margen. **[Abierto]** El dueño del proyecto dejó la elección para cuando existiera la app Contador; ya existe, así que toca elegir.
+`docs/render-spec.md` pedía menos de **40 MB** para una app vacía de escritorio. Con la GPU es unas tres veces más. Con la CPU sobra margen. Decidido en el registro 0018: la GPU sigue por defecto y su meta es de 150 MB. El ajuste para elegir la CPU todavía no existe.
 
 ## Sin hacer
 

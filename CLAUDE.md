@@ -224,7 +224,7 @@ Summary:
 - **[Decided]** Layout uses logical properties (`start`, `end`) and mirrors for right-to-left.
 - **[Decided]** Animations are interpolated in the engine, with no VM per frame.
 - **[Decided]** Accessibility by design: every widget declares its semantics.
-- **[Decided]** Low-power GPU by default and Direct3D 12 on Windows (record 0009).
+- **[Decided]** Low-power GPU by default and Direct3D 12 on Windows (records 0009 and 0018).
 - **[Risk]** Text, IME and mobile keyboard. Build prototypes P1 to P6 before building on top.
 - Crate names are candidates. Compare them before choosing.
 
@@ -552,6 +552,8 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] Render, layout and animation architecture (draft in `docs/render-spec.md`).
 - [x] Accessibility by design (candidate bridge: AccessKit).
 - [x] Drawing, text and window libraries for desktop (record 0017).
+- [x] The GPU draws by default; memory goal of 150 MB (record 0018).
+- [ ] Name of the project setting that chooses the CPU.
 - [ ] Real IME and mobile keyboard support (high risk).
 - [x] Multimedia and services design (draft in `docs/services-spec.md`).
 - [ ] Final video, camera and external texture libraries (decide after prototypes M-1 to M-6).
