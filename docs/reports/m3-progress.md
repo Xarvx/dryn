@@ -6,12 +6,13 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-render`: draw list of rounded rectangles, GPU backend (`wgpu`) and CPU backend (`tiny-skia`). Tests compare both.
 - `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
-- `dryn-layout`: rows and columns over `taffy`, with `start` and `end`, mirrored for right-to-left.
+- `dryn-layout`: rows, columns and stacks over `taffy`, with `start` and `end`, mirrored for right-to-left.
 - `dryn-ui`: `text`, `button`, `row` and `column`; state and messages; clicks, hover, keyboard focus (Tab, Shift+Tab, Enter, Space) and a semantic tree with `lang`.
-- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Properties: `fill`, `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`, `Stack`, `Box`, `Scroll`. Properties: `fill`, `color` and `radius`, `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
 - Text editing, of one line or several: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text (also with the wheel), and text being composed by an input method, with the part being converted underlined thicker.
 - Tasks (record 0021): `async fn`, `await`, `spawn`, and the module `files` with the dialogs of the system. The window goes on while a task waits.
+- `Scroll`: moves with the wheel and with the arrows, page keys, Home and End. The keyboard brings into sight what it reaches. What is hidden is not drawn and cannot be pressed.
 - `dryn-render`: clipping to a rectangle, on both backends.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
@@ -21,7 +22,7 @@ cargo run --release -p dryn-cli -- run examples/counter.ds
 
 Several counters, each one a component with its own state: `cargo run --release -p dryn-cli -- run examples/counters`.
 
-A list of tasks, with a text field: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
+A list of tasks, with a text field and a list that scrolls: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
 
 A notepad that opens and saves text files: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
 
@@ -41,7 +42,11 @@ The same counter written in Rust is `cargo run --release -p dryn-ui --example co
 - `on change:` may leave out the name of the new value.
 - In a `TextField`, pasted line breaks become spaces, Tab selects the whole text, and Enter does nothing yet.
 - In a `TextArea`, Enter starts a line. Tab moves to the next widget instead of writing a tab, so the keyboard can always leave.
-- `fill = true` takes the space left along the parent and all of it across. It only exists in `TextArea`. Without it or a `height`, a `TextArea` shows four rows.
+- `fill = true` takes the space left along the parent and all of it across. It exists in `TextArea` and in the widgets that hold others. Without it or a `height`, a `TextArea` shows four rows.
+- `Color("#2563EB")` is a color: `#` and six digits, written in the program (`E0232` otherwise). Only `Box` has `color` and `radius` for now. `Color.blue`, which the specification uses, waits for a list of names and their values.
+- `Box` places its children like a `Column`.
+- `Stack` places all its children with `align` (across) and `justify` (from top to bottom). The last one is on top, and a color hides what is behind from the pointer.
+- `Scroll` moves only up and down. It is as tall as its content, up to the space it has. If it is at its end, the wheel moves the `Scroll` around it.
 - Each step of the wheel moves 60 logical pixels.
 - The text cursor does not blink, so an idle app draws nothing.
 - Left and Right follow the order of the text, not the visual one, in bidirectional text (`docs/render-spec.md` has the visual order as a proposal).
@@ -77,6 +82,8 @@ Writing in a `TextArea` with 5,000 lines (270 KB), 100 keys: 1.1 and 7.2 ms of C
 
 The notepad with files, in a real window: cancelling, saving to a new file, opening another and opening one that is not text, with the dialogs of Windows. After four dialogs it used 166 to 167 MB (131 to 132 private), probably because the dialogs load parts of Windows, and 0 ms of CPU in 3 s idle. Two runs. `dryn.exe` is 11.8 MB.
 
+The list of tasks inside a `Scroll`, in a real window: 3 to 6 ms of CPU for each step of the wheel with 30 tasks, and 2.6 ms with 1,000 (69 ms before keeping the layout while the state does not change). 135 to 137 MB (118 to 120 private) and 0 ms in 3 s idle. After a change of the state, the whole list is still laid out again.
+
 ## Clipboard library
 
 Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It is not in record 0017 and waits for approval. The alternative is our own code for each system, with `unsafe`. On Windows it adds two small libraries (`clipboard-win` and `error-code`, BSL-1.0).
@@ -87,7 +94,7 @@ Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It i
 
 ## Not done
 
-`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
+`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. Dragging the bar of a `Scroll`, and moving it with inertia; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
 
 The notepad does not ask before losing changes that are not saved, and the save dialog does not add `.txt`.
 

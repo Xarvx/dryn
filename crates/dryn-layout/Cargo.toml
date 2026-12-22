@@ -9,7 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox"] }
+taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid"] }
 
 [lints]
 workspace = true

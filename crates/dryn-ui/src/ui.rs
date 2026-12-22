@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use dryn_core::{Event, Key, Move};
-use dryn_layout::{Area, Direction, Node, Style, compute};
+use dryn_layout::{Area, Axis, Direction, Edges, Node, Style, compute};
 use dryn_render::{Clip, Color, DrawList, Glyph, Item, RoundRect};
 use dryn_text::{Content, Editor, PlacedGlyph, TextEngine};
 
@@ -26,6 +26,9 @@ const AREA_ROWS: f32 = 4.0;
 /// Width and shortest length of the bar that shows how far a text has moved.
 const BAR: f32 = 4.0;
 const SHORTEST_BAR: f32 = 24.0;
+/// How far an arrow key moves the content of a scroll, and which part of its height a page is.
+const STEP: f32 = 40.0;
+const PAGE: f32 = 0.9;
 /// Width of the text cursor.
 const CARET: f32 = 1.5;
 /// Dark enough to read on white.
@@ -95,6 +98,10 @@ enum Action<M> {
 /// A widget of the last frame that answers to the user.
 struct Control<M> {
     area: Area,
+    /// The part of it that shows.
+    visible: Area,
+    /// The scroll it is in.
+    scroller: Option<usize>,
     action: Action<M>,
 }
 
@@ -102,6 +109,17 @@ impl<M> Control<M> {
     fn is_field(&self) -> bool {
         matches!(self.action, Action::Edit { .. })
     }
+}
+
+/// A widget of the last frame that moves its content up and down.
+struct Scroller {
+    area: Area,
+    /// The part of it that shows.
+    visible: Area,
+    /// How far its content can move.
+    overflow: f32,
+    /// The scroll it is in.
+    parent: Option<usize>,
 }
 
 /// The text field that is being edited.
@@ -142,6 +160,16 @@ pub struct Ui<S, M, V, U> {
     copied: Option<String>,
     /// How far each field has moved down, in reading order. Only text areas move.
     offsets: Vec<f32>,
+    /// The scrolls of the last frame, in reading order, and how far each one has moved.
+    scrollers: Vec<Scroller>,
+    scrolled: Vec<f32>,
+    /// Filled areas, and how many controls were drawn before: those are behind.
+    covers: Vec<(Area, usize)>,
+    /// What has the keyboard must be in sight in the next frame.
+    reveal: bool,
+    /// The widgets of the last frame and their areas, until the state changes. Moving the
+    /// pointer or a scroll does not lay them out again.
+    laid: Option<(Element<M>, Vec<Area>)>,
     /// Size and scale of the last frame.
     frame: (u32, u32, f32),
     /// The state changed after the last frame.
@@ -215,6 +243,29 @@ fn layout_node<M>(element: &Element<M>, scale: f32) -> Node<Words> {
             content: None,
             children: children.iter().map(|c| layout_node(c, scale)).collect(),
         },
+        // One box that can be short, and another inside that is as tall as its content.
+        Kind::Scroll(children) => Node {
+            style: Style {
+                scroll: true,
+                gap: 0.0,
+                padding: Edges::default(),
+                align: dryn_layout::Align::Stretch,
+                ..style.clone()
+            },
+            content: None,
+            children: vec![Node {
+                style: Style {
+                    axis: Axis::Column,
+                    width: None,
+                    height: None,
+                    grow: 0.0,
+                    fill: false,
+                    ..style
+                },
+                content: None,
+                children: children.iter().map(|c| layout_node(c, scale)).collect(),
+            }],
+        },
     }
 }
 
@@ -274,9 +325,29 @@ fn glyphs(placed: Vec<PlacedGlyph>, x: f32, y: f32, color: Color, list: &mut Dra
     }));
 }
 
+/// The areas of a layout, moved up by the scrolls around them.
+struct Areas<'a> {
+    list: std::slice::Iter<'a, Area>,
+    moved: f32,
+}
+
+impl Areas<'_> {
+    fn next(&mut self) -> Option<Area> {
+        let area = *self.list.next()?;
+        Some(Area {
+            y: area.y - self.moved,
+            ..area
+        })
+    }
+}
+
 /// A frame being drawn.
 struct Painting<'a> {
     scale: f32,
+    /// What shows, if not everything.
+    clip: Option<Clip>,
+    /// The scroll being drawn.
+    scroller: Option<usize>,
     /// Position among the fields of the one with the keyboard.
     editing: Option<usize>,
     list: &'a mut DrawList,
@@ -285,6 +356,34 @@ struct Painting<'a> {
 impl Painting<'_> {
     fn push(&mut self, item: Item) {
         self.list.items.push(item);
+    }
+
+    /// From here on, shows only what is inside `clip` and what already showed. Returns what to
+    /// give to [`Self::restore`] afterwards.
+    fn clip_to(&mut self, clip: Clip) -> Option<Clip> {
+        let before = self.clip;
+        self.restore(Some(before.map_or(clip, |b| b.intersect(clip))));
+        before
+    }
+
+    fn restore(&mut self, clip: Option<Clip>) {
+        self.clip = clip;
+        self.push(Item::Clip(clip));
+    }
+
+    /// The part of an area that shows.
+    #[allow(clippy::cast_precision_loss)] // Window positions are far below 2^24.
+    fn visible(&self, area: Area) -> Area {
+        let Some(clip) = self.clip else { return area };
+        let (x, y) = (area.x.max(clip.x as f32), area.y.max(clip.y as f32));
+        let right = (area.x + area.width).min(clip.x as f32 + clip.width as f32);
+        let bottom = (area.y + area.height).min(clip.y as f32 + clip.height as f32);
+        Area {
+            x,
+            y,
+            width: (right - x).max(0.0),
+            height: (bottom - y).max(0.0),
+        }
     }
 
     /// Draws some rows of a text that begins at `origin`.
@@ -380,6 +479,11 @@ where
             caret: None,
             copied: None,
             offsets: Vec::new(),
+            scrollers: Vec::new(),
+            scrolled: Vec::new(),
+            covers: Vec::new(),
+            reveal: false,
+            laid: None,
             frame: (0, 0, 1.0),
             stale: false,
         }
@@ -399,6 +503,7 @@ where
 
     /// The state of the app, to change it from outside its events.
     pub fn state_mut(&mut self) -> &mut S {
+        self.laid = None;
         self.stale = true;
         &mut self.state
     }
@@ -426,23 +531,27 @@ where
 
     /// Describes one frame for a window of `width` x `height` physical pixels.
     pub fn draw(&mut self, width: u32, height: u32, scale: f32) -> DrawList {
-        let root = (self.view)(&self.state);
-        let tree = layout_node(&root, scale);
-        let mut list = DrawList {
-            background: BACKGROUND,
-            items: Vec::new(),
-        };
+        let same = self.frame == (width, height, scale);
         self.frame = (width, height, scale);
         self.stale = false;
-        // A field keeps the keyboard even if buttons appear before it: it is found by its
-        // place among the fields.
-        let editing = self.focused_field();
-        if editing.is_some() {
-            self.focus = None;
+        let (root, areas) = match self.laid.take() {
+            Some(laid) if same => laid,
+            _ => self.lay_out(width, height, scale),
+        };
+        let mut list = self.paint_all(&root, &areas, scale);
+        // Only drawing says where the cursor is, so moving to it takes a second time.
+        if std::mem::take(&mut self.reveal) && self.show_focus() {
+            list = self.paint_all(&root, &areas, scale);
         }
-        self.controls.clear();
-        self.semantics.clear();
-        self.caret = None;
+        self.laid = Some((root, areas));
+        self.text.end_frame();
+        list
+    }
+
+    /// Describes the widgets of the state and places them.
+    fn lay_out(&mut self, width: u32, height: u32, scale: f32) -> (Element<M>, Vec<Area>) {
+        let root = (self.view)(&self.state);
+        let tree = layout_node(&root, scale);
         #[allow(clippy::cast_precision_loss)] // Window sizes are far below 2^24.
         let window = (width as f32, height as f32);
         let text = &mut self.text;
@@ -462,13 +571,39 @@ where
             (layout.width.ceil(), layout.height)
         });
         // A tree that cannot be laid out shows as an empty window.
-        let Ok(areas) = areas else { return list };
+        (root, areas.unwrap_or_default())
+    }
+
+    /// Draws all the widgets and remembers where they are.
+    fn paint_all(&mut self, root: &Element<M>, areas: &[Area], scale: f32) -> DrawList {
+        let mut list = DrawList {
+            background: BACKGROUND,
+            items: Vec::new(),
+        };
+        // A field keeps the keyboard even if buttons appear before it: it is found by its
+        // place among the fields.
+        let editing = self.focused_field();
+        if editing.is_some() {
+            self.focus = None;
+        }
+        self.controls.clear();
+        self.semantics.clear();
+        self.scrollers.clear();
+        self.covers.clear();
+        self.caret = None;
         let mut painting = Painting {
             scale,
+            clip: None,
+            scroller: None,
             editing,
             list: &mut list,
         };
-        self.paint(&root, &mut areas.into_iter(), &mut painting);
+        let mut areas = Areas {
+            list: areas.iter(),
+            moved: 0.0,
+        };
+        self.paint(root, &mut areas, &mut painting);
+        self.scrolled.truncate(self.scrollers.len());
         // The widgets may have changed under a still pointer.
         self.hovered = self.pointer.and_then(|p| self.control_at(p));
         let controls = &self.controls;
@@ -483,59 +618,180 @@ where
         }
         let fields = controls.iter().filter(|c| c.is_field()).count();
         self.offsets.truncate(fields);
-        self.text.end_frame();
         list
     }
 
-    /// Draws an element whose area is next in `areas`, then its children.
-    fn paint(
+    /// Moves the scrolls around what has the keyboard until it shows. Returns whether any did.
+    fn show_focus(&mut self) -> bool {
+        let Some(control) = self.focus.and_then(|index| self.controls.get(index)) else {
+            return false;
+        };
+        let mut area = control.area;
+        if let (Action::Edit { multiline, .. }, Some(caret)) = (&control.action, self.caret)
+            && *multiline
+        {
+            area = caret;
+        }
+        // Room for the ring.
+        let ring = RING * self.frame.2;
+        area.y -= ring;
+        area.height += 2.0 * ring;
+        let mut next = control.scroller;
+        let mut any = false;
+        while let Some(index) = next {
+            let Some(scroller) = self.scrollers.get(index) else {
+                break;
+            };
+            let above = area.y - scroller.area.y;
+            let below = above + area.height - scroller.area.height;
+            next = scroller.parent;
+            // What does not fit shows from its top.
+            let moved = self.scroll_by(index, below.max(0.0).min(above));
+            area.y -= moved;
+            any |= moved != 0.0;
+        }
+        any
+    }
+
+    /// Moves the content of a scroll. Returns how far it went.
+    fn scroll_by(&mut self, index: usize, by: f32) -> f32 {
+        let scroller = self.scrollers.get(index);
+        let (Some(scroller), Some(offset)) = (scroller, self.scrolled.get_mut(index)) else {
+            return 0.0;
+        };
+        let before = *offset;
+        *offset = (before + by).clamp(0.0, scroller.overflow).round();
+        *offset - before
+    }
+
+    /// Moves a scroll, or if it is at its end the one around it. Returns whether one moved.
+    fn scroll_from(&mut self, from: Option<usize>, by: impl Fn(&Scroller) -> f32) -> bool {
+        let mut next = from;
+        while let Some(index) = next {
+            let Some(scroller) = self.scrollers.get(index) else {
+                break;
+            };
+            next = scroller.parent;
+            let by = by(scroller);
+            if self.scroll_by(index, by) != 0.0 {
+                // Until it is drawn again, positions on the screen are the old ones.
+                self.stale = true;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The innermost scroll under the pointer.
+    fn scroller_at_pointer(&self) -> Option<usize> {
+        let (x, y) = self.pointer?;
+        self.scrollers
+            .iter()
+            .rposition(|s| s.visible.contains(x, y))
+    }
+
+    /// Moves the content with the keyboard, when no text is being edited.
+    fn turn_page(&mut self, to: Move) -> bool {
+        let step = STEP * self.frame.2;
+        let by = move |s: &Scroller| match to {
+            Move::Up => -step,
+            Move::Down => step,
+            Move::PageUp => -s.area.height * PAGE,
+            Move::PageDown => s.area.height * PAGE,
+            Move::Start | Move::LineStart => -s.overflow,
+            Move::End | Move::LineEnd => s.overflow,
+            Move::Left | Move::Right | Move::WordLeft | Move::WordRight => 0.0,
+        };
+        let control = self.focus.and_then(|index| self.controls.get(index));
+        let from = control
+            .and_then(|c| c.scroller)
+            .or_else(|| self.scroller_at_pointer())
+            .or_else(|| self.scrollers.iter().position(|s| s.overflow > 0.0));
+        self.scroll_from(from, by)
+    }
+
+    /// Draws what is behind the content of an element.
+    fn back(&mut self, element: &Element<M>, area: Area, painting: &mut Painting<'_>) {
+        if let Some((color, radius)) = element.background {
+            painting.push(rect(area, 0.0, radius * painting.scale, color));
+            self.covers
+                .push((painting.visible(area), self.controls.len()));
+        }
+    }
+
+    /// Draws the content of a scroll, whose area is next in `areas`, and how far it has moved.
+    fn scroll_area(
         &mut self,
-        element: &Element<M>,
-        areas: &mut impl Iterator<Item = Area>,
+        children: &[Element<M>],
+        area: Area,
+        areas: &mut Areas<'_>,
         painting: &mut Painting<'_>,
     ) {
+        let Some(content) = areas.next() else { return };
+        let overflow = (content.height - area.height).max(0.0).ceil();
+        let index = self.scrollers.len();
+        if self.scrolled.len() <= index {
+            self.scrolled.push(0.0);
+        }
+        self.scrollers.push(Scroller {
+            area,
+            visible: painting.visible(area),
+            overflow,
+            parent: painting.scroller,
+        });
+        self.scroll_by(index, 0.0);
+        let offset = self.scrolled.get(index).copied().unwrap_or(0.0);
+
+        // The ring of a button that touches the side needs some room.
+        let ring = RING * painting.scale;
+        let shown = Area {
+            x: area.x - ring,
+            width: area.width + ring,
+            ..area
+        };
+        let clip = painting.clip_to(clip(shown, ring));
+        let around = painting.scroller.replace(index);
+        areas.moved += offset;
+        for child in children {
+            self.paint(child, areas, painting);
+        }
+        areas.moved -= offset;
+        painting.scroller = around;
+        painting.restore(clip);
+        if overflow > 0.0 {
+            let from_end = self.direction == Direction::RightToLeft;
+            painting.bar(area, area, offset / overflow, overflow, from_end);
+        }
+    }
+
+    /// Draws an element whose area is next in `areas`, then its children.
+    fn paint(&mut self, element: &Element<M>, areas: &mut Areas<'_>, painting: &mut Painting<'_>) {
         let scale = painting.scale;
         let Some(area) = areas.next() else { return };
+        let visible = painting.visible(area);
+        let hidden = visible.width <= 0.0 || visible.height <= 0.0;
+        let drawn = painting.list.items.len();
         match &element.kind {
+            Kind::Scroll(children) => {
+                self.back(element, area, painting);
+                self.scroll_area(children, area, areas, painting);
+            }
             Kind::Group(children) => {
-                if let Some((color, radius)) = element.background {
-                    painting.push(rect(area, 0.0, radius * scale, color));
-                }
+                self.back(element, area, painting);
                 for child in children {
                     self.paint(child, areas, painting);
                 }
             }
             Kind::Text(words) => {
-                if let Some((color, radius)) = element.background {
-                    painting.push(rect(area, 0.0, radius * scale, color));
+                self.back(element, area, painting);
+                if !hidden {
+                    let size = element.size * scale;
+                    self.words(words, size, area, element.color, painting.list);
                 }
-                let size = element.size * scale;
-                self.words(words, size, area, element.color, painting.list);
                 self.describe(Role::Label, words, element, area, false);
             }
             Kind::Button { label, message } => {
-                let index = self.controls.len();
-                let focused = self.focus == Some(index);
-                let (color, radius) = element.background.unwrap_or((ACCENT, 0.0));
-                let shade = match (self.pressed == Some(index), self.hovered == Some(index)) {
-                    (true, true) => 25,
-                    (_, true) => 10,
-                    _ => 0,
-                };
-                if focused {
-                    let ring = RING * scale;
-                    painting.push(rect(area, ring, radius * scale, darker(color, 40)));
-                }
-                painting.push(rect(area, 0.0, radius * scale, darker(color, shade)));
-                if let Some(inner) = areas.next() {
-                    let size = element.size * scale;
-                    self.words(label, size, inner, element.color, painting.list);
-                }
-                self.controls.push(Control {
-                    area,
-                    action: Action::Press(message.clone()),
-                });
-                self.describe(Role::Button, label, element, area, focused);
+                self.button(element, label, message, area, areas, painting);
             }
             Kind::Field {
                 value,
@@ -560,6 +816,8 @@ where
                 let (inner, origin, overflow) = self.field(&place, element, painting);
                 self.controls.push(Control {
                     area,
+                    visible,
+                    scroller: painting.scroller,
                     action: Action::Edit {
                         value: value.clone(),
                         size: element.size * scale,
@@ -582,6 +840,51 @@ where
                 }
             }
         }
+        // A group may be smaller than what it has inside.
+        if hidden && !matches!(element.kind, Kind::Group(_)) {
+            painting.list.items.truncate(drawn);
+        }
+    }
+
+    /// Draws a button, whose label is next in `areas`.
+    fn button(
+        &mut self,
+        element: &Element<M>,
+        label: &str,
+        message: &M,
+        area: Area,
+        areas: &mut Areas<'_>,
+        painting: &mut Painting<'_>,
+    ) {
+        let scale = painting.scale;
+        let visible = painting.visible(area);
+        let hidden = visible.width <= 0.0 || visible.height <= 0.0;
+        let index = self.controls.len();
+        let focused = self.focus == Some(index);
+        let (color, radius) = element.background.unwrap_or((ACCENT, 0.0));
+        let shade = match (self.pressed == Some(index), self.hovered == Some(index)) {
+            (true, true) => 25,
+            (_, true) => 10,
+            _ => 0,
+        };
+        if focused {
+            let ring = RING * scale;
+            painting.push(rect(area, ring, radius * scale, darker(color, 40)));
+        }
+        painting.push(rect(area, 0.0, radius * scale, darker(color, shade)));
+        if let Some(inner) = areas.next()
+            && !hidden
+        {
+            let size = element.size * scale;
+            self.words(label, size, inner, element.color, painting.list);
+        }
+        self.controls.push(Control {
+            area,
+            visible,
+            scroller: painting.scroller,
+            action: Action::Press(message.clone()),
+        });
+        self.describe(Role::Button, label, element, area, focused);
     }
 
     /// Draws the box of a field and returns where its text shows.
@@ -672,7 +975,7 @@ where
         };
 
         // The cursor may stand right after the last letter.
-        painting.push(Item::Clip(Some(clip(inner, CARET * scale))));
+        let around = painting.clip_to(clip(inner, CARET * scale));
         if shown.is_empty()
             && let Some(words) = &element.placeholder
         {
@@ -711,7 +1014,7 @@ where
             self.caret = Some(caret);
         }
         painting.text(&content, rows, origin, element.color);
-        painting.push(Item::Clip(None));
+        painting.restore(around);
         if overflow > 0.0 {
             painting.bar(field.area, inner, offset / overflow, overflow, from_end);
         }
@@ -748,7 +1051,15 @@ where
     }
 
     fn control_at(&self, (x, y): (f32, f32)) -> Option<usize> {
-        self.controls.iter().position(|c| c.area.contains(x, y))
+        // The last one drawn is on top.
+        let mut covers = self.covers.iter().rev();
+        let cover = covers.find(|(area, _)| area.contains(x, y));
+        let behind = cover.map_or(0, |(_, before)| *before);
+        let index = self
+            .controls
+            .iter()
+            .rposition(|c| c.visible.contains(x, y))?;
+        (index >= behind).then_some(index)
     }
 
     /// The position among the fields of the one with the keyboard.
@@ -761,6 +1072,7 @@ where
     /// Changes the state and remembers that the last frame no longer shows it.
     fn send(&mut self, message: M) {
         (self.update)(&mut self.state, message);
+        self.laid = None;
         self.stale = true;
     }
 
@@ -895,8 +1207,19 @@ where
         })
     }
 
-    /// Moves the text area under the pointer. Returns whether it moved.
+    /// Moves what is under the pointer. Returns whether it moved.
     fn scroll(&mut self, by: f32) -> bool {
+        if self.scroll_text(by) {
+            return true;
+        }
+        let moved = self.scroll_from(self.scroller_at_pointer(), |_| by);
+        // The pointer decides now what shows, and not the keyboard.
+        self.reveal &= !moved;
+        moved
+    }
+
+    /// Moves the text area under the pointer. Returns whether it moved.
+    fn scroll_text(&mut self, by: f32) -> bool {
         let hovered = self.hovered.and_then(|i| Some((i, self.controls.get(i)?)));
         let Some((index, control)) = hovered else {
             return false;
@@ -949,6 +1272,16 @@ where
             self.draw(width, height, scale);
             self.stale = false;
         }
+        // The keyboard may act on something that a scroll has hidden.
+        self.reveal |= !matches!(
+            event,
+            Event::PointerMoved { .. }
+                | Event::PointerLeft
+                | Event::PointerPressed
+                | Event::PointerReleased
+                | Event::Scroll(_)
+                | Event::Copy
+        );
         match event {
             Event::PointerMoved { x, y } => {
                 self.pointer = Some((x, y));
@@ -992,6 +1325,11 @@ where
                 changed
             }
             Event::Scroll(by) => self.scroll(by),
+            Event::Caret { to, .. } if self.editing.is_none() => {
+                // It would bring the button with the keyboard back.
+                self.reveal = false;
+                self.turn_page(to)
+            }
             Event::Caret { to, select } => self.go(to, select),
             Event::SelectAll => {
                 let editing = self.editing.as_mut();

@@ -409,6 +409,12 @@ pub enum Widget {
     Row,
     /// Children top to bottom.
     Column,
+    /// Children one over another.
+    Stack,
+    /// Children top to bottom over a color.
+    Box,
+    /// Children top to bottom that move when there is no room.
+    Scroll,
 }
 
 /// Properties of widgets.
@@ -438,6 +444,10 @@ pub enum Property {
     Align,
     /// Placement of the children along the axis, by name.
     Justify,
+    /// Color behind the content, as the number `0xRRGGBB`.
+    Color,
+    /// Radius of the corners.
+    Radius,
 }
 
 /// Events a widget can answer to.

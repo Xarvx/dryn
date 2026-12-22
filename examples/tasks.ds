@@ -17,5 +17,7 @@ pub component Tasks:
                     on change new: draft = new
                 Button "Agregar" lang = "es":
                     on click: add()
-            for task in tasks:
-                Text task lang = "es"
+            Scroll gap = 8 fill = true:
+                for task in tasks:
+                    Box color = Color("#FFFFFF") radius = 8 padding = 12:
+                        Text task lang = "es"

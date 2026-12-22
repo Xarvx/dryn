@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: f2eb70028eef0031 -->
+<!-- source: docs/reports/m3-progress.md | hash: 91b78deb6081477d -->
 
 # Avance de M3
 
@@ -8,12 +8,13 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-render`: lista de dibujo de rectángulos redondeados, con GPU (`wgpu`) y con CPU (`tiny-skia`). Las pruebas comparan ambos.
 - `dryn-text`: da forma, parte líneas y mide texto con la Noto Sans incluida (OFL, con la licencia junto a la fuente). Los dos modos dibujan las letras; la GPU las guarda en una textura.
-- `dryn-layout`: filas y columnas sobre `taffy`, con `start` y `end`, invertidas para derecha a izquierda.
+- `dryn-layout`: filas, columnas y pilas sobre `taffy`, con `start` y `end`, invertidas para derecha a izquierda.
 - `dryn-ui`: `text`, `button`, `row` y `column`; estado y mensajes; clics, resaltado, foco de teclado (Tab, Mayús+Tab, Enter, Espacio) y un árbol semántico con `lang`.
-- DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Propiedades: `fill`, `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`, `Stack`, `Box`, `Scroll`. Propiedades: `fill`, `color` y `radius`, `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando hay un componente. En un proyecto lee `entry` y `name` de `dryn.toml`.
 - Edición de texto, de una o varias líneas: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo (también con la rueda), y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
 - Tareas (registro 0021): `async fn`, `await`, `spawn`, y el módulo `files` con los diálogos del sistema. La ventana sigue mientras una tarea espera.
+- `Scroll`: se mueve con la rueda y con las flechas, las teclas de página, Inicio y Fin. El teclado trae a la vista lo que alcanza. Lo que está oculto no se dibuja ni se puede pulsar.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
@@ -23,7 +24,7 @@ cargo run --release -p dryn-cli -- run examples/counter.ds
 
 Varios contadores, cada uno un componente con su propio estado: `cargo run --release -p dryn-cli -- run examples/counters`.
 
-Una lista de tareas, con un campo de texto: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
+Una lista de tareas, con un campo de texto y una lista que se desplaza: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
 
 Un bloc de notas que abre y guarda archivos de texto: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
 
@@ -43,7 +44,11 @@ El mismo contador escrito en Rust es `cargo run --release -p dryn-ui --example c
 - `on change:` puede omitir el nombre del valor nuevo.
 - En un `TextField`, los saltos de línea pegados se vuelven espacios, Tab selecciona todo el texto y Enter todavía no hace nada.
 - En un `TextArea`, Enter empieza una línea. Tab pasa al siguiente widget en vez de escribir una tabulación, para que el teclado siempre pueda salir.
-- `fill = true` ocupa el espacio que queda a lo largo del padre y todo el que hay a lo ancho. Solo existe en `TextArea`. Sin él ni `height`, un `TextArea` muestra cuatro filas.
+- `fill = true` ocupa el espacio que queda a lo largo del padre y todo el que hay a lo ancho. Existe en `TextArea` y en los widgets que contienen otros. Sin él ni `height`, un `TextArea` muestra cuatro filas.
+- `Color("#2563EB")` es un color: `#` y seis dígitos, escritos en el programa (si no, `E0232`). Por ahora solo `Box` tiene `color` y `radius`. `Color.blue`, que usa la especificación, espera una lista de nombres y sus valores.
+- `Box` coloca a sus hijos como una `Column`.
+- `Stack` coloca a todos sus hijos con `align` (a lo ancho) y `justify` (de arriba abajo). El último queda encima, y un color oculta al puntero lo que hay detrás.
+- `Scroll` solo se mueve arriba y abajo. Es tan alto como su contenido, hasta el espacio que tiene. Si está en su final, la rueda mueve el `Scroll` que lo rodea.
 - Cada paso de la rueda mueve 60 píxeles lógicos.
 - El cursor de texto no parpadea, así que una app en reposo no dibuja nada.
 - Izquierda y Derecha siguen el orden del texto, no el visual, en texto bidireccional (`docs/render-spec.md` tiene el orden visual como propuesta).
@@ -79,6 +84,8 @@ Escribir en un `TextArea` con 5.000 líneas (270 KB), 100 teclas: 1,1 y 7,2 ms d
 
 El bloc de notas con archivos, en una ventana real: cancelar, guardar en un archivo nuevo, abrir otro y abrir uno que no es texto, con los diálogos de Windows. Tras cuatro diálogos usaba de 166 a 167 MB (de 131 a 132 privados), probablemente porque los diálogos cargan partes de Windows, y 0 ms de CPU en 3 s en reposo. Dos ejecuciones. `dryn.exe` ocupa 11,8 MB.
 
+La lista de tareas dentro de un `Scroll`, en una ventana real: de 3 a 6 ms de CPU por cada paso de la rueda con 30 tareas, y 2,6 ms con 1.000 (69 ms antes de conservar la distribución mientras el estado no cambia). De 135 a 137 MB (de 118 a 120 privados) y 0 ms en 3 s en reposo. Tras un cambio del estado se vuelve a distribuir la lista entera.
+
 ## Biblioteca del portapapeles
 
 Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No está en el registro 0017 y espera aprobación. La alternativa es código propio para cada sistema, con `unsafe`. En Windows añade dos bibliotecas pequeñas (`clipboard-win` y `error-code`, BSL-1.0).
@@ -89,7 +96,7 @@ Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No
 
 ## Sin hacer
 
-`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
+`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. Arrastrar la barra de un `Scroll` y moverlo con inercia; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
 
 El bloc de notas no pregunta antes de perder cambios sin guardar, y el diálogo de guardar no añade `.txt`.
 

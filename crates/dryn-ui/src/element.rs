@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Zlib
 
-//! What the app describes: a tree of texts, buttons, text fields, rows and columns. Sizes
-//! are logical pixels.
+//! What the app describes: a tree of texts, buttons, text fields and the widgets that
+//! place others. Sizes are logical pixels.
 
 use std::fmt;
 use std::rc::Rc;
@@ -36,6 +36,7 @@ pub(crate) enum Kind<M> {
         multiline: bool,
     },
     Group(Vec<Element<M>>),
+    Scroll(Vec<Element<M>>),
 }
 
 /// One widget. `M` is the message a widget sends.
@@ -144,6 +145,19 @@ pub fn row<M>(children: impl IntoIterator<Item = Element<M>>) -> Element<M> {
 /// Widgets top to bottom.
 pub fn column<M>(children: impl IntoIterator<Item = Element<M>>) -> Element<M> {
     group(Axis::Column, children)
+}
+
+/// Widgets one over another, the last one on top.
+pub fn stack<M>(children: impl IntoIterator<Item = Element<M>>) -> Element<M> {
+    group(Axis::Stack, children)
+}
+
+/// Widgets top to bottom, that move up and down when there is no room for all.
+pub fn scroll<M>(children: impl IntoIterator<Item = Element<M>>) -> Element<M> {
+    element(
+        Kind::Scroll(children.into_iter().collect()),
+        Style::default(),
+    )
 }
 
 impl<M> Element<M> {

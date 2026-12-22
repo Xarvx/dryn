@@ -17,8 +17,8 @@ use crate::error::Diagnostic;
 
 /// Widgets of the design (section 11 of `docs/render-spec.md`) that arrive later.
 const LATER_WIDGETS: &[&str] = &[
-    "Image", "Icon", "Checkbox", "Switch", "Slider", "Radio", "Stack", "Scroll", "Spacer", "Box",
-    "Grid", "Wrap", "List", "Spinner",
+    "Image", "Icon", "Checkbox", "Switch", "Slider", "Radio", "Spacer", "Grid", "Wrap", "List",
+    "Spinner",
 ];
 
 /// Properties of the design (sections 6 and 7 of `docs/render-spec.md`) that arrive later.
@@ -45,15 +45,24 @@ enum Accepts {
     Number,
     Text,
     Bool,
+    Color,
     /// One of these names.
     Name(&'static [&'static str]),
 }
 
+/// Whether other widgets go inside.
+fn is_group(widget: Widget) -> bool {
+    matches!(
+        widget,
+        Widget::Row | Widget::Column | Widget::Stack | Widget::Box | Widget::Scroll
+    )
+}
+
 fn property(widget: Widget, name: &str) -> Option<(Property, Accepts)> {
-    let group = matches!(widget, Widget::Row | Widget::Column);
+    let group = is_group(widget);
     let field = matches!(widget, Widget::TextField | Widget::TextArea);
     Some(match name {
-        "fill" if widget == Widget::TextArea => (Property::Fill, Accepts::Bool),
+        "fill" if group || widget == Widget::TextArea => (Property::Fill, Accepts::Bool),
         "value" if field => (Property::Value, Accepts::Text),
         "label" if field => (Property::Label, Accepts::Text),
         "placeholder" if field => (Property::Placeholder, Accepts::Text),
@@ -62,7 +71,9 @@ fn property(widget: Widget, name: &str) -> Option<(Property, Accepts)> {
         "height" => (Property::Height, Accepts::Number),
         "grow" => (Property::Grow, Accepts::Number),
         "lang" if !group => (Property::Lang, Accepts::Text),
-        "gap" if group => (Property::Gap, Accepts::Number),
+        "color" if widget == Widget::Box => (Property::Color, Accepts::Color),
+        "radius" if widget == Widget::Box => (Property::Radius, Accepts::Number),
+        "gap" if group && widget != Widget::Stack => (Property::Gap, Accepts::Number),
         "align" if group => (
             Property::Align,
             Accepts::Name(&["start", "center", "end", "stretch"]),
@@ -276,6 +287,9 @@ impl<'a> Tables<'a> {
             "TextArea" => Widget::TextArea,
             "Row" => Widget::Row,
             "Column" => Widget::Column,
+            "Stack" => Widget::Stack,
+            "Box" => Widget::Box,
+            "Scroll" => Widget::Scroll,
             _ if LATER_WIDGETS.contains(&name) => {
                 return unsupported(pos, &format!("the widget `{name}`"));
             }
@@ -286,7 +300,7 @@ impl<'a> Tables<'a> {
                 return error(pos, "E0401", format!("unknown widget `{name}`"), None);
             }
         };
-        let group = matches!(widget, Widget::Row | Widget::Column);
+        let group = is_group(widget);
         b.emit(Instr::Open { widget });
         let field = matches!(widget, Widget::TextField | Widget::TextArea);
         match value {
@@ -498,6 +512,15 @@ impl<'a> Tables<'a> {
                 if ty != Ty::Bool {
                     let message = format!("expected Bool, found {}", self.name_of(&ty));
                     return error(p.value.pos, "E0203", message, None);
+                }
+                b.emit(Instr::Property { property, src });
+            }
+            Accepts::Color => {
+                let (src, ty) = self.expr(b, &p.value, Some(&Ty::Color))?;
+                if ty != Ty::Color {
+                    let message = format!("expected Color, found {}", self.name_of(&ty));
+                    let help = Some("write it as `Color(\"#2563EB\")`");
+                    return error(p.value.pos, "E0203", message, help);
                 }
                 b.emit(Instr::Property { property, src });
             }

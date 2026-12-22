@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Zlib
 
-//! Layout of rows and columns, over `taffy` behind our own interface.
+//! Layout of rows, columns and stacks, over `taffy` behind our own interface.
 //!
 //! Sides are logical (`start`, `end`): in a right-to-left layout the whole result is mirrored
 //! (`docs/render-spec.md`).
 
 use taffy::prelude::{
-    AlignItems, AvailableSpace, Dimension, FlexDirection, JustifyContent, NodeId, Size, TaffyTree,
-    length,
+    AlignItems, AvailableSpace, Dimension, Display, FlexDirection, JustifyContent, Line, NodeId,
+    Size, TaffyTree, flex, length, line,
 };
-use taffy::{TaffyError, compute_leaf_layout};
+use taffy::{Overflow, Point, TaffyError, compute_leaf_layout};
 
 /// The direction children follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -19,6 +19,9 @@ pub enum Axis {
     /// Top to bottom.
     #[default]
     Column,
+    /// One over another, the last one on top. `align` places them from `start` to `end`, and
+    /// `justify` from top to bottom.
+    Stack,
 }
 
 /// Where things sit along an axis.
@@ -78,6 +81,8 @@ pub struct Style {
     pub grow: f32,
     /// Take all the space the parent has left, both along its axis and across it.
     pub fill: bool,
+    /// It can be shorter than its children, which keep their height and move inside it.
+    pub scroll: bool,
 }
 
 impl Default for Style {
@@ -92,6 +97,7 @@ impl Default for Style {
             height: None,
             grow: 0.0,
             fill: false,
+            scroll: false,
         }
     }
 }
@@ -140,11 +146,28 @@ fn convert(style: &Style) -> taffy::Style {
         Align::Center => JustifyContent::CENTER,
         Align::End => JustifyContent::FLEX_END,
     };
+    let (align_items, justify_items) = match style.axis {
+        Axis::Row | Axis::Column => (align(style.align), AlignItems::STRETCH),
+        // In a grid, the first one is from top to bottom.
+        Axis::Stack => (align(style.justify), align(style.align)),
+    };
     let dimension = |v: Option<f32>| v.map_or_else(Dimension::auto, length);
     taffy::Style {
+        display: match style.axis {
+            Axis::Stack => Display::Grid,
+            Axis::Row | Axis::Column => Display::Flex,
+        },
         flex_direction: match style.axis {
             Axis::Row => FlexDirection::Row,
-            Axis::Column => FlexDirection::Column,
+            Axis::Column | Axis::Stack => FlexDirection::Column,
+        },
+        overflow: Point {
+            x: Overflow::Visible,
+            y: if style.scroll {
+                Overflow::Scroll
+            } else {
+                Overflow::Visible
+            },
         },
         gap: Size {
             width: length(style.gap),
@@ -156,7 +179,8 @@ fn convert(style: &Style) -> taffy::Style {
             top: length(style.padding.top),
             bottom: length(style.padding.bottom),
         },
-        align_items: align(style.align),
+        align_items,
+        justify_items,
         justify_content: justify,
         size: Size {
             width: dimension(style.width),
@@ -168,20 +192,59 @@ fn convert(style: &Style) -> taffy::Style {
             style.grow
         },
         align_self: style.fill.then_some(AlignItems::STRETCH),
+        justify_self: style.fill.then_some(AlignItems::STRETCH),
         ..taffy::Style::default()
     }
 }
 
-fn build<'a, T>(tree: &mut TaffyTree<&'a T>, node: &'a Node<T>) -> Result<NodeId, TaffyError> {
-    if let Some(content) = &node.content {
-        return tree.new_leaf_with_context(convert(&node.style), content);
+/// The style of a node, which also depends on what is around it. `scrolls` says whether
+/// something inside can be shorter than its content.
+fn placed(style: &Style, parent: Option<&Style>, scrolls: bool) -> taffy::Style {
+    let mut made = convert(style);
+    if style.axis == Axis::Stack {
+        // One cell for everybody.
+        made.grid_template_columns = vec![flex(1.0)];
+        made.grid_template_rows = vec![flex(1.0)];
     }
-    let children = node
-        .children
-        .iter()
-        .map(|child| build(tree, child))
-        .collect::<Result<Vec<_>, _>>()?;
-    tree.new_with_children(convert(&node.style), &children)
+    if scrolls {
+        // Otherwise it would grow with the content instead of letting it move.
+        made.min_size.height = length(0.0);
+    }
+    if let Some(parent) = parent {
+        if parent.axis == Axis::Stack {
+            let first = Line {
+                start: line(1),
+                end: line(2),
+            };
+            made.grid_row = first.clone();
+            made.grid_column = first;
+        }
+        if parent.scroll {
+            made.flex_shrink = 0.0;
+        }
+    }
+    made
+}
+
+/// Adds a node and its children. Also returns whether something in it scrolls.
+fn build<'a, T>(
+    tree: &mut TaffyTree<&'a T>,
+    node: &'a Node<T>,
+    parent: Option<&Style>,
+) -> Result<(NodeId, bool), TaffyError> {
+    let mut scrolls = node.style.scroll;
+    if let Some(content) = &node.content {
+        let style = placed(&node.style, parent, scrolls);
+        return Ok((tree.new_leaf_with_context(style, content)?, scrolls));
+    }
+    let mut children = Vec::with_capacity(node.children.len());
+    for child in &node.children {
+        let (id, inside) = build(tree, child, Some(&node.style))?;
+        children.push(id);
+        scrolls |= inside;
+    }
+    let style = placed(&node.style, parent, scrolls);
+    Ok((tree.new_with_children(style, &children)?, scrolls))
 }
 
 fn collect<T>(
@@ -221,9 +284,9 @@ pub fn compute<T>(
 ) -> Result<Vec<Area>, String> {
     let fail = |e: TaffyError| e.to_string();
     let mut tree: TaffyTree<&T> = TaffyTree::new();
-    let top = build(&mut tree, root).map_err(fail)?;
+    let (top, _) = build(&mut tree, root, None).map_err(fail)?;
     // The root always fills the window.
-    let mut style = convert(&root.style);
+    let mut style = placed(&root.style, None, false);
     style.size = Size {
         width: length(width),
         height: length(height),
@@ -325,5 +388,77 @@ mod tests {
         let areas = compute(&root, 200.0, 100.0, direction, |w, _| (*w, 12.0)).unwrap_or_default();
         let sizes: Vec<_> = areas.iter().map(|a| (a.width, a.height)).collect();
         assert_eq!(sizes, [(200.0, 100.0), (50.0, 12.0), (200.0, 88.0)]);
+    }
+
+    fn group(style: Style, children: Vec<Node<f32>>) -> Node<f32> {
+        Node {
+            style,
+            content: None,
+            children,
+        }
+    }
+
+    fn place(root: &Node<f32>, direction: Direction) -> Vec<Area> {
+        compute(root, 200.0, 100.0, direction, |w, _| (*w, 12.0)).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_stack_puts_its_children_one_over_another() {
+        let style = |align, justify| Style {
+            axis: Axis::Stack,
+            align,
+            justify,
+            ..Style::default()
+        };
+        let mut wide = leaf(50.0);
+        wide.style.fill = true;
+        let root = group(style(Align::End, Align::Center), vec![wide, leaf(20.0)]);
+        let areas = place(&root, Direction::LeftToRight);
+        assert_eq!((areas[1].width, areas[1].height), (200.0, 100.0));
+        assert_eq!((areas[2].x, areas[2].y), (180.0, 44.0));
+        assert!(place(&root, Direction::RightToLeft)[2].x.abs() < 0.1);
+
+        // Its size is the largest of its children.
+        let inner = group(
+            style(Align::Start, Align::Start),
+            vec![leaf(50.0), leaf(20.0)],
+        );
+        let root = group(
+            Style {
+                align: Align::Start,
+                ..Style::default()
+            },
+            vec![inner],
+        );
+        let areas = place(&root, Direction::LeftToRight);
+        assert_eq!((areas[1].width, areas[1].height), (50.0, 12.0));
+    }
+
+    #[test]
+    fn what_scrolls_takes_the_space_left_and_its_children_keep_their_size() {
+        let scroll = |rows: usize| {
+            let rows = (0..rows).map(|_| leaf(30.0)).collect();
+            let style = Style {
+                scroll: true,
+                ..Style::default()
+            };
+            group(style, vec![group(Style::default(), rows)])
+        };
+        // Also from inside a row that does not know about it.
+        let row = Style {
+            axis: Axis::Row,
+            ..Style::default()
+        };
+        let root = |rows| {
+            group(
+                Style::default(),
+                vec![leaf(10.0), group(row.clone(), vec![scroll(rows)])],
+            )
+        };
+        let areas = place(&root(20), Direction::LeftToRight);
+        assert_eq!((areas[3].y, areas[3].height), (12.0, 88.0));
+        assert!((areas[4].height - 240.0).abs() < 0.1);
+        let areas = place(&root(2), Direction::LeftToRight);
+        assert!((areas[3].height - 24.0).abs() < 0.1);
     }
 }

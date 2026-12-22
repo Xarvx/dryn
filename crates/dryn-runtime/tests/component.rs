@@ -751,3 +751,69 @@ pub component Main:
     assert_eq!(app.finish().unwrap().leaks, []);
     assert_eq!(String::from_utf8(out).unwrap(), "");
 }
+
+#[test]
+fn boxes_stacks_and_scrolls_apply() {
+    let mut out = Vec::new();
+    let src = "const BLUE = Color(\"#2563eb\")
+
+pub component App:
+    state back: Color = Color(\"#FF0000\")
+
+    view:
+        Stack align = end:
+            Box color = back radius = 8 fill = true:
+                Text \"under\"
+            Scroll height = 100 width = 200 gap = 4:
+                for i in 0..20:
+                    Button \"{i}\":
+                        on click: back = BLUE
+";
+    let mut app = start(src, &mut out);
+    let back = |app: &mut ProgramApp<'_>| {
+        let list = app.draw(400, 300, 1.0);
+        let Some(dryn_render::Item::Rect(rect)) = list.items.first().cloned() else {
+            panic!("{list:?}");
+        };
+        (
+            rect.width,
+            rect.height,
+            rect.radius,
+            rect.color.r,
+            rect.color.b,
+        )
+    };
+    let (width, height, radius, red, blue) = back(&mut app);
+    assert!((width, height, radius) == (400.0, 300.0, 8.0) && (red, blue) == (255, 0));
+    // From the start of the scroll, which is at the end of the window.
+    assert!((app.semantics()[1].area.x - 200.0).abs() < 0.1);
+    click(&mut app, "1");
+    let (.., red, blue) = back(&mut app);
+    assert_eq!((red, blue), (0x25, 0xeb));
+    app.finish().unwrap();
+}
+
+#[test]
+fn mistakes_with_boxes_and_colors_have_codes() {
+    for (view, expected) in [
+        ("Box color = Color(\"#2563EB\")", "none"),
+        ("Box color = \"#2563EB\"", "E0203"),
+        ("Box color = 1", "E0203"),
+        ("Box color = Color(\"2563EB\")", "E0232"),
+        ("Box color = Color(\"#25\")", "E0232"),
+        ("Box color = Color(\"#2563EB\", 1)", "E0232"),
+        ("Box color = Color(s)", "E0232"),
+        ("Box radius = Color(\"#2563EB\")", "E0203"),
+        ("Text \"{Color(\"#2563EB\")}\"", "E0217"),
+        ("Row color = Color(\"#2563EB\")", "E0200"),
+        ("Stack gap = 4", "E0401"),
+        ("Scroll \"a\"", "E0401"),
+        ("Scroll:\n    on click: print(1)", "E0402"),
+    ] {
+        assert_eq!(
+            code(&component("state s = \"\"\n", view)),
+            expected,
+            "{view}"
+        );
+    }
+}

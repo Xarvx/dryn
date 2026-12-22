@@ -38,6 +38,8 @@ enum Ty {
     Float,
     Bool,
     Text,
+    /// A number at run time: `0xRRGGBB`.
+    Color,
     List(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
     Record(usize),
@@ -1171,6 +1173,7 @@ impl<'a> Tables<'a> {
             Ty::Float => "Float".to_owned(),
             Ty::Bool => "Bool".to_owned(),
             Ty::Text => "Text".to_owned(),
+            Ty::Color => "Color".to_owned(),
             Ty::List(inner) => format!("List[{}]", self.name_of(inner)),
             Ty::Map(key, value) => {
                 format!("Map[{}, {}]", self.name_of(key), self.name_of(value))
@@ -1318,6 +1321,8 @@ impl<'a> Tables<'a> {
             None => match self.lookup(pos, name)? {
                 Some((Item::Record(i), _)) => Some(Ty::Record(i)),
                 Some((Item::Enum(i), _)) => Some(Ty::Enum(i)),
+                // A type of the program may have this name.
+                None if name == "Color" => Some(Ty::Color),
                 _ => None,
             },
         };
@@ -1590,7 +1595,7 @@ impl<'a> Tables<'a> {
         let scope = b.scopes.pop().unwrap_or_default();
         let holds_data = scope
             .values()
-            .any(|l| !matches!(l.ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit));
+            .any(|l| !matches!(l.ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Color | Ty::Unit));
         if holds_data {
             b.emit(Instr::Clear {
                 start: mark,
@@ -2778,6 +2783,9 @@ impl<'a> Tables<'a> {
         match self.item_at(b, callee)? {
             Some((Item::Record(id), _)) => self.construct(b, pos, id, args),
             Some((Item::Function(index), _)) => self.call_function(b, pos, index, args),
+            None if matches!(&callee.kind, ExprKind::Name(n) if n == "Color") => {
+                self.color(b, pos, args)
+            }
             _ => match &callee.kind {
                 ExprKind::Member(target, method) => {
                     self.member_call(b, pos, target, method, args, statement)
@@ -2816,6 +2824,33 @@ impl<'a> Tables<'a> {
                 _ => unsupported(pos, "calling this"),
             },
         }
+    }
+
+    /// `Color("#2563EB")`: the text is part of the program, so mistakes show before it runs.
+    fn color(&mut self, b: &mut Body, pos: Pos, args: &'a [Arg]) -> Res<(Reg, Ty, Pending)> {
+        let written = match args {
+            [Arg { name: None, value }] => match &value.kind {
+                ExprKind::Text(parts) => match parts.as_slice() {
+                    [TextPart::Literal(text)] => text.strip_prefix('#'),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let number = written
+            .filter(|digits| digits.len() == 6 && digits.bytes().all(|c| c.is_ascii_hexdigit()))
+            .and_then(|digits| i64::from_str_radix(digits, 16).ok());
+        let Some(number) = number else {
+            return error(
+                pos,
+                "E0232",
+                "`Color` takes a text with `#` and six digits from 0 to F",
+                Some("write it as `Color(\"#2563EB\")`: red, green and blue"),
+            );
+        };
+        let reg = self.constant(b, pos, Constant::Int(number))?;
+        Ok((reg, Ty::Color, None))
     }
 
     fn require_runtime(&self, pos: Pos) -> Res<()> {

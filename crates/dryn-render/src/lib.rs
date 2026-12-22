@@ -96,6 +96,25 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// What two rectangles share, which can be nothing.
+    #[must_use]
+    pub fn intersect(self, other: Self) -> Self {
+        let side = |a: i32, a_size: u32, b: i32, b_size: u32| {
+            let start = a.max(b);
+            let end = (i64::from(a) + i64::from(a_size)).min(i64::from(b) + i64::from(b_size));
+            let size = (end - i64::from(start)).max(0);
+            (start, u32::try_from(size).unwrap_or(u32::MAX))
+        };
+        let (x, width) = side(self.x, self.width, other.x, other.width);
+        let (y, height) = side(self.y, self.height, other.y, other.height);
+        Self {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
     /// The columns and rows of a `width` x `height` image it lets through, as start and end.
     fn within(self, width: u32, height: u32) -> [(u32, u32); 2] {
         let side = |at: i32, size: u32, limit: u32| {

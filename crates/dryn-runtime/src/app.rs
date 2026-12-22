@@ -8,7 +8,8 @@ use dryn_core::Event;
 use dryn_platform::{Answer, Job, TextCursor};
 use dryn_render::DrawList;
 use dryn_ui::{
-    Align, Edges, Element, Semantic, Ui, button, column, row, text, text_area, text_field,
+    Align, Color, Edges, Element, Semantic, Ui, button, column, row, scroll, stack, text,
+    text_area, text_field,
 };
 use dryn_vm::{
     Handler, Native, Node, Program, Property, Report, Request, RuntimeError, Session, Trigger,
@@ -113,6 +114,15 @@ fn align(value: &Value) -> Align {
     }
 }
 
+/// A color that the compiler wrote as `0xRRGGBB`.
+fn color(value: &Value) -> Color {
+    let Value::Int(number) = value else {
+        return Color::rgb(0, 0, 0);
+    };
+    let [.., r, g, b] = number.to_be_bytes();
+    Color::rgb(r, g, b)
+}
+
 /// The widget that a node of the program describes.
 fn element(node: &Node) -> Element<Message> {
     let label = node
@@ -142,10 +152,21 @@ fn element(node: &Node) -> Element<Message> {
         }
         Widget::Row => row(children),
         Widget::Column => column(children),
+        Widget::Stack => stack(children),
+        Widget::Scroll => scroll(children),
+        Widget::Box => {
+            let find = |name| node.properties.iter().find(|(p, _)| *p == name);
+            let radius = find(Property::Radius).map_or(0.0, |(_, v)| number(v));
+            match find(Property::Color) {
+                Some((_, back)) => column(children).background(color(back), radius),
+                None => column(children),
+            }
+        }
     };
     for (property, value) in &node.properties {
         made = match property {
-            Property::Value => made,
+            // Read when the widget is made.
+            Property::Value | Property::Color | Property::Radius => made,
             Property::Label => made.label(words(value)),
             Property::Placeholder => made.placeholder(words(value)),
             Property::Lang => made.lang(words(value)),
