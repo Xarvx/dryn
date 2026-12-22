@@ -685,6 +685,34 @@ view:
             Text note.title
 ```
 
+### Precise rules of the UI **[Decided]** (record 0022)
+
+What the example of the notepad and the sections above leave unsaid:
+
+- Without a component in `entry`, the app is the only `pub component` of the file. Two are an error (`E0405`).
+- `entry = "main"`, without a component, is still valid for a console program.
+- The app cannot have a `prop` (`E0409`): nobody would give it a value.
+- A component cannot change its `prop`.
+- A component keeps its state while it is shown in the same place. In a `for`, the place is its position: removing the first element moves the states. A way to give each one a key is **[Open]**.
+- If `name` has several languages, the title uses `default` of `[i18n]`.
+- `TextField value = text:` always shows `value`. Each edit runs `on change new:`, and the text only stays if the app keeps it, as in the Notepad example of the specification. `value` is required.
+- `on change:` may leave out the name of the new value.
+- In a `TextField`, pasted line breaks become spaces, Tab selects the whole text, and Enter does nothing yet.
+- In a `TextArea`, Enter starts a line. Tab moves to the next widget instead of writing a tab, so the keyboard can always leave.
+- `fill = true` takes the space left along the parent and all of it across. It exists in `TextArea` and in the widgets that hold others. Without it or a `height`, a `TextArea` shows four rows.
+- `Color("#2563EB")` is a color: `#` and six digits, written in the program (`E0232` otherwise). Only `Box` has `color` and `radius` for now. `Color.blue`, which the specification uses, waits for a list of names and their values.
+- `Box` places its children like a `Column`.
+- `Stack` places all its children with `align` (across) and `justify` (from top to bottom). The last one is on top, and a color hides what is behind from the pointer.
+- `Scroll` moves only up and down. It is as tall as its content, up to the space it has. If it is at its end, the wheel moves the `Scroll` around it.
+- Each step of the wheel moves 60 logical pixels.
+- The text cursor does not blink, so an idle app draws nothing.
+- Left and Right follow the order of the text, not the visual one, in bidirectional text (`docs/render-spec.md` has the visual order as a proposal).
+- The label of a button never breaks inside a word: next to it, a long text gives way.
+- A view has one widget at the top (`E0404`).
+- A view cannot change the state, not even through a function (`E0406`).
+- A component does not write `self`: it uses its states and functions by name.
+- A run-time error closes the app and prints the error.
+
 ### Platform variants
 
 ```

@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 1da6acfd9b5787c4 -->
+<!-- source: CLAUDE.md | hash: 4f8becd361a80916 -->
 
 # Dryn
 
@@ -557,6 +557,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] Un componente avisa a su padre con `event` y `emit` (registro 0019).
 - [x] `label` y `placeholder` de un campo de texto (registro 0020).
 - [x] Tareas y el módulo `files` antes de M7 (registro 0021).
+- [x] M3 (UI mínima en escritorio) queda cerrado, con sus reglas de interfaz y `arboard` (registro 0022).
 - [ ] Cómo lleva un valor un evento de un componente.
 - [ ] Nombre del ajuste de proyecto que elige la CPU.
 - [ ] Soporte real de IME y teclado móvil (riesgo alto).

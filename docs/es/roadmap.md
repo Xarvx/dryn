@@ -1,4 +1,4 @@
-<!-- source: docs/roadmap.md | hash: 155678fff68fecc8 -->
+<!-- source: docs/roadmap.md | hash: 15e7bcbc4edee746 -->
 
 # Hoja de ruta de Dryn (borrador 0.2)
 
@@ -149,6 +149,8 @@ Salida:
 - Medición de memoria y arranque comparada con las metas de `render-spec.md`.
 
 Cambio de orden (registro 0021): `async`, `await`, `spawn` y abrir y guardar archivos de texto vienen de M7, porque el Bloc de notas los necesita.
+
+M3 está cerrado (registro 0022).
 
 ### M4 — Empaquetado de escritorio **[L]**
 

@@ -148,6 +148,8 @@ Output:
 
 Order change (record 0021): `async`, `await`, `spawn` and opening and saving text files come from M7, because the Notepad needs them.
 
+M3 is closed (record 0022).
+
 ### M4 — Desktop packaging **[L]**
 
 Tasks:

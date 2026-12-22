@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: fd999709bee0ad35 -->
+<!-- source: docs/dscript-spec.md | hash: 86f930a98683c63c -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -686,6 +686,34 @@ view:
         for note in notes:
             Text note.title
 ```
+
+### Reglas precisas de la interfaz **[Decidido]** (registro 0022)
+
+Lo que el ejemplo del bloc de notas y las secciones anteriores no dicen:
+
+- Si `entry` no nombra un componente, la app es el único `pub component` del archivo. Dos son un error (`E0405`).
+- `entry = "main"`, sin componente, sigue siendo válido para un programa de consola.
+- La app no puede tener `prop` (`E0409`): nadie le daría un valor.
+- Un componente no puede cambiar sus `prop`.
+- Un componente conserva su estado mientras se muestre en el mismo sitio. En un `for`, el sitio es su posición: quitar el primer elemento mueve los estados. Una forma de dar una clave a cada uno está **[Abierto]**.
+- Si `name` tiene varios idiomas, el título usa el `default` de `[i18n]`.
+- `TextField value = text:` siempre muestra `value`. Cada edición ejecuta `on change new:`, y el texto solo se queda si la app lo guarda, como en el ejemplo del Bloc de notas de la especificación. `value` es obligatorio.
+- `on change:` puede omitir el nombre del valor nuevo.
+- En un `TextField`, los saltos de línea pegados se vuelven espacios, Tab selecciona todo el texto y Enter todavía no hace nada.
+- En un `TextArea`, Enter empieza una línea. Tab pasa al siguiente widget en vez de escribir una tabulación, para que el teclado siempre pueda salir.
+- `fill = true` ocupa el espacio que queda a lo largo del padre y todo el que hay a lo ancho. Existe en `TextArea` y en los widgets que contienen otros. Sin él ni `height`, un `TextArea` muestra cuatro filas.
+- `Color("#2563EB")` es un color: `#` y seis dígitos, escritos en el programa (si no, `E0232`). Por ahora solo `Box` tiene `color` y `radius`. `Color.blue`, que usa la especificación, espera una lista de nombres y sus valores.
+- `Box` coloca a sus hijos como una `Column`.
+- `Stack` coloca a todos sus hijos con `align` (a lo ancho) y `justify` (de arriba abajo). El último queda encima, y un color oculta al puntero lo que hay detrás.
+- `Scroll` solo se mueve arriba y abajo. Es tan alto como su contenido, hasta el espacio que tiene. Si está en su final, la rueda mueve el `Scroll` que lo rodea.
+- Cada paso de la rueda mueve 60 píxeles lógicos.
+- El cursor de texto no parpadea, así que una app en reposo no dibuja nada.
+- Izquierda y Derecha siguen el orden del texto, no el visual, en texto bidireccional (`docs/render-spec.md` tiene el orden visual como propuesta).
+- El texto de un botón nunca se parte dentro de una palabra: a su lado, un texto largo cede.
+- Una vista tiene un solo widget arriba del todo (`E0404`).
+- Una vista no puede cambiar el estado, ni siquiera a través de una función (`E0406`).
+- Un componente no escribe `self`: usa sus estados y funciones por su nombre.
+- Un error en ejecución cierra la app y muestra el error.
 
 ### Variantes por plataforma
 
