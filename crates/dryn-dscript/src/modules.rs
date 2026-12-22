@@ -13,6 +13,9 @@ use crate::compiler::{Unit, compile_units};
 use crate::error::Diagnostic;
 use crate::parser::parse;
 
+/// The modules that come with the language.
+const STANDARD: &[(&str, &str)] = &[("files", include_str!("std/files.ds"))];
+
 /// Most files one program may have.
 const MAX_FILES: usize = 1024;
 
@@ -58,7 +61,7 @@ pub fn compile_program(
     component: Option<&str>,
     mut load: impl FnMut(&str) -> Result<String, String>,
 ) -> Result<Compiled, FileError> {
-    let mut files: Vec<(String, Module)> = vec![(entry_name.to_owned(), entry)];
+    let mut files: Vec<(String, Module, bool)> = vec![(entry_name.to_owned(), entry, false)];
     let mut waiting = VecDeque::from([0]);
     while let Some(from) = waiting.pop_front() {
         let imports: Vec<(String, _)> = files[from]
@@ -73,7 +76,7 @@ pub fn compile_program(
             })
             .collect();
         for (path, pos) in imports {
-            if files.iter().any(|(name, _)| *name == path) {
+            if files.iter().any(|(name, ..)| *name == path) {
                 continue;
             }
             let failed = |code, message| FileError {
@@ -88,19 +91,28 @@ pub fn compile_program(
             if files.len() >= MAX_FILES {
                 return Err(failed("E0307", "too many files".to_owned()));
             }
-            let source = load(&path)
-                .map_err(|why| failed("E0300", format!("cannot import `{path}`: {why}")))?;
+            // These names are taken: a file of the project cannot replace them.
+            let standard = STANDARD.iter().find(|(name, _)| *name == path);
+            let source = match standard {
+                Some((_, source)) => (*source).to_owned(),
+                None => load(&path)
+                    .map_err(|why| failed("E0300", format!("cannot import `{path}`: {why}")))?,
+            };
             let module = parse(&source).map_err(|diagnostic| FileError {
                 file: path.clone(),
                 diagnostic,
             })?;
             waiting.push_back(files.len());
-            files.push((path, module));
+            files.push((path, module, standard.is_some()));
         }
     }
     let units: Vec<Unit<'_>> = files
         .iter()
-        .map(|(name, module)| Unit { name, module })
+        .map(|(name, module, native)| Unit {
+            name,
+            module,
+            native: *native,
+        })
         .collect();
     let place = |(index, diagnostic): (usize, Diagnostic)| FileError {
         file: files[index].0.clone(),

@@ -1,12 +1,46 @@
-# A place to write. Opening and saving files arrives later.
+# A notepad: it opens and saves text files.
+
+import files
 
 pub component Notes:
     state text = ""
+    state path: Text? = none
+    state problem = ""
+
+    fn clear():
+        text = ""
+        path = none
+        problem = ""
+
+    async fn open():
+        if let chosen = await files.pick_open():
+            try:
+                text = await files.read_text(chosen)
+                path = chosen
+                problem = ""
+            catch e:
+                problem = e.message
+
+    async fn save():
+        if let target = path or await files.pick_save():
+            try:
+                await files.write_text(target, text)
+                path = target
+                problem = ""
+            catch e:
+                problem = e.message
 
     view:
         Column gap = 12 padding = 16:
-            Row gap = 8:
+            Row gap = 8 align = center:
                 Button "Nueva" lang = "es":
-                    on click: text = ""
+                    on click: clear()
+                Button "Abrir" lang = "es":
+                    on click: spawn open()
+                Button "Guardar" lang = "es":
+                    on click: spawn save()
+                Text path or "Sin título" lang = "es"
+            if problem != "":
+                Text problem lang = "en"
             TextArea value = text label = "Nota" placeholder = "Escribe aquí" fill = true lang = "es":
                 on change new: text = new

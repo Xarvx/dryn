@@ -66,11 +66,18 @@ pub fn verify(program: &Program) -> Result<(), VerifyError> {
 
 fn tables(program: &Program) -> Check {
     let main = program.functions.first().ok_or("no functions")?;
-    ensure(main.params == 0 && !main.fails, "bad entry function")?;
+    ensure(
+        main.params == 0 && !main.fails && !main.is_async,
+        "bad entry function",
+    )?;
     let fits = |index: u32, params, method: bool| {
         index != 0
             && program.functions.get(index as usize).is_some_and(|f| {
-                f.params == params && !f.fails && !f.drops && f.method_of.is_some() == method
+                f.params == params
+                    && !f.fails
+                    && !f.drops
+                    && !f.is_async
+                    && f.method_of.is_some() == method
             })
     };
     for c in &program.components {
@@ -90,7 +97,7 @@ fn tables(program: &Program) -> Check {
                 .get(drop as usize)
                 .ok_or("`drop` points nowhere")?;
             ensure(
-                drop != 0 && f.drops && f.params == 1 && !f.fails,
+                drop != 0 && f.drops && f.params == 1 && !f.fails && !f.is_async,
                 "bad `drop` function",
             )?;
         }
@@ -166,6 +173,7 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
         ensure(
             !handler.fails
                 && !handler.drops
+                && !handler.is_async
                 && f.method_of.is_some()
                 && handler.method_of == f.method_of,
             "bad event handler",
@@ -214,6 +222,7 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
                 .ok_or("unknown function")?;
             ensure(callee.params == *argc, "wrong number of arguments")?;
             ensure(may_call(f, callee), "call to a private function")?;
+            ensure(f.is_async || !callee.is_async, "waiting outside a task")?;
             ensure(
                 on_error.is_some() == callee.fails,
                 "error handling does not match",
@@ -327,6 +336,35 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
         }
         // An event nobody listens to is ignored, so its number needs no check.
         Instr::Emit { .. } => ensure(f.method_of.is_some(), "an event outside a component"),
+        Instr::Spawn { func, args, argc } => {
+            span(*args, *argc)?;
+            let task = program
+                .functions
+                .get(*func as usize)
+                .filter(|_| *func != 0)
+                .ok_or("unknown function")?;
+            ensure(task.params == *argc, "wrong number of arguments")?;
+            ensure(may_call(f, task), "call to a private function")?;
+            ensure(task.is_async && !task.fails, "bad task")
+        }
+        Instr::Native {
+            call,
+            dst,
+            args,
+            on_error,
+        } => {
+            reg(*dst)?;
+            span(*args, call.params())?;
+            ensure(f.is_async, "waiting outside a task")?;
+            ensure(
+                on_error.is_some() == call.fails(),
+                "error handling does not match",
+            )?;
+            on_error.map_or(Ok(()), |handler| {
+                reg(handler.reg)?;
+                jump(handler.to)
+            })
+        }
         Instr::Print { src, enum_id: id } => {
             reg(*src)?;
             enum_id(*id)

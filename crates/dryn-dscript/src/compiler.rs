@@ -9,7 +9,8 @@
 use std::collections::{HashMap, HashSet};
 
 use dryn_vm::{
-    BinOp as Op, Class, Component, Constant, Function as Code, Instr, OnError, Program, Reg, Step,
+    BinOp as Op, Class, Component, Constant, Function as Code, Instr, Native, OnError, Program,
+    Reg, Step,
 };
 
 use crate::ast::{
@@ -19,6 +20,8 @@ use crate::ast::{
 use crate::error::Diagnostic;
 
 mod view;
+
+use view::Task;
 
 type Res<T> = Result<T, Diagnostic>;
 
@@ -87,6 +90,8 @@ pub(crate) struct Unit<'a> {
     /// Dotted module name.
     pub(crate) name: &'a str,
     pub(crate) module: &'a Module,
+    /// It comes with the language, and the host does what its functions say.
+    pub(crate) native: bool,
 }
 
 struct RecordInfo<'a> {
@@ -135,6 +140,8 @@ enum Role {
     Component,
     /// The `view:` of a component.
     View,
+    /// Done by the host.
+    Native(Native),
 }
 
 /// What a function of a component does, to keep views from having effects.
@@ -178,6 +185,7 @@ struct Signature<'a> {
     params: Vec<ParamInfo<'a>>,
     ret: Ty,
     fails: Option<Ty>,
+    is_async: bool,
 }
 
 #[derive(Default)]
@@ -196,6 +204,8 @@ struct Tables<'a> {
     methods: HashMap<(usize, &'a str), MethodInfo>,
     classes: Vec<Class>,
     components: Vec<Component>,
+    /// Whether each file comes with the language.
+    native: Vec<bool>,
     /// By function index.
     effects: HashMap<usize, Effects>,
     /// Event handlers, which come after every other function.
@@ -236,6 +246,7 @@ struct Header {
     public: bool,
     method_of: Option<u32>,
     drops: bool,
+    is_async: bool,
 }
 
 /// State of the function being compiled.
@@ -256,6 +267,14 @@ struct Body {
     self_mutable: bool,
     /// Inside a component, where its functions are called by name.
     component: bool,
+    /// Inside an `async fn` or a `spawn:`, where `await` works.
+    is_async: bool,
+    /// What an event or a `spawn:` does, which cannot declare `fails`.
+    inline: bool,
+    /// The next call has `await` before it.
+    awaited: bool,
+    /// The last call was to an `async fn`.
+    waits: bool,
     writes: bool,
     calls: Vec<(usize, Pos)>,
 }
@@ -277,6 +296,10 @@ impl Body {
             self_type: None,
             self_mutable: false,
             component: false,
+            is_async: false,
+            inline: false,
+            awaited: false,
+            waits: false,
             writes: false,
             calls: Vec::new(),
         }
@@ -301,6 +324,10 @@ impl Body {
             | Instr::Call {
                 on_error: Some(OnError { to, .. }),
                 ..
+            }
+            | Instr::Native {
+                on_error: Some(OnError { to, .. }),
+                ..
             },
         ) = self.code.get_mut(at)
         {
@@ -319,6 +346,7 @@ impl Body {
             public: header.public,
             method_of: header.method_of,
             drops: header.drops,
+            is_async: header.is_async,
             file: count(file),
             name: name.to_owned(),
             registers: self.high,
@@ -367,6 +395,7 @@ pub fn compile(module: &Module) -> Res<Program> {
         &[Unit {
             name: "main",
             module,
+            native: false,
         }],
         None,
     )
@@ -391,6 +420,7 @@ pub(crate) fn compile_units(
 
 fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<Program> {
     t.scopes = units.iter().map(|_| Scope::default()).collect();
+    t.native = units.iter().map(|u| u.native).collect();
     for (i, unit) in units.iter().enumerate() {
         t.current = i;
         declare_names(t, unit)?;
@@ -418,6 +448,7 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<
     }
 
     let mut compiled = Vec::with_capacity(functions.len() + 1);
+    t.first_handler = functions.len() + 1;
     let mut main = Body::new(Ty::Unit);
     main.top_level = true;
     t.current = 0;
@@ -435,7 +466,6 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], entry: Option<&str>) -> Res<
     main.emit(Instr::Return { src: None });
     compiled.push(main.finish("main", 0, Header::default()));
 
-    t.first_handler = functions.len() + 1;
     for (index, source) in (1..).zip(&functions) {
         t.current = source.module;
         compiled.push(t.function(index, source)?);
@@ -813,7 +843,10 @@ fn declare_functions<'a>(
                     public: f.vis != Visibility::Private,
                     drops: false,
                     this: None,
-                    role: Role::Plain,
+                    role: match Native::named(&f.name) {
+                        Some(native) if t.native[t.current] => Role::Native(native),
+                        _ => Role::Plain,
+                    },
                 });
                 // Function 0 is the top level.
                 if let Some(decl) = t.scopes[t.current].items.get_mut(f.name.as_str()) {
@@ -853,6 +886,7 @@ fn declare_functions<'a>(
                                 params: Vec::new(),
                                 ret: Ty::Unit,
                                 fails: None,
+                                is_async: false,
                             });
                             sources.push(Source {
                                 module: t.current,
@@ -927,6 +961,7 @@ fn declare_component<'a>(
             params: Vec::new(),
             ret: Ty::Unit,
             fails: None,
+            is_async: false,
         });
         sources.push(Source {
             module: t.current,
@@ -1346,6 +1381,7 @@ impl<'a> Tables<'a> {
             params,
             ret,
             fails,
+            is_async: f.is_async,
         })
     }
 
@@ -1455,7 +1491,11 @@ impl<'a> Tables<'a> {
         if let Role::Create(record) = source.role {
             return self.create_component(b, source, record);
         }
+        if let Role::Native(native) = source.role {
+            return Self::native(b, source, native);
+        }
         b.component = source.role != Role::Plain;
+        b.is_async = self.signatures[id].is_async;
         if let Some((record, mutable)) = source.this {
             // `self` is always register 0.
             Self::register(&mut b, pos, 1)?;
@@ -1502,6 +1542,40 @@ impl<'a> Tables<'a> {
             public: source.public,
             method_of: source.this.map(|(record, _)| count(record)),
             drops: source.drops,
+            is_async: b.is_async,
+        };
+        Ok(b.finish(&source.name, source.module, header))
+    }
+
+    /// A function that waits for the host. Its error is a `FileError` with a message.
+    fn native(mut b: Body, source: &Source<'a>, call: Native) -> Res<Code> {
+        let params = call.params();
+        let args = Self::register(&mut b, source.pos, params)?;
+        let dst = Self::register(&mut b, source.pos, 1)?;
+        let handler = OnError { to: 0, reg: dst };
+        let at = b.emit(Instr::Native {
+            call,
+            dst,
+            args,
+            on_error: call.fails().then_some(handler),
+        });
+        b.emit(Instr::Return { src: Some(dst) });
+        if call.fails() {
+            let failed = b.here();
+            b.patch(at, failed);
+            b.emit(Instr::Pack {
+                dst,
+                start: dst,
+                count: 1,
+                record: true,
+            });
+            b.emit(Instr::Fail { src: dst });
+        }
+        let header = Header {
+            params,
+            public: source.public,
+            is_async: true,
+            ..Header::default()
         };
         Ok(b.finish(&source.name, source.module, header))
     }
@@ -1677,6 +1751,8 @@ impl<'a> Tables<'a> {
                 body,
             } => self.widget(b, pos, name, value.as_ref(), properties, body.as_ref())?,
             StmtKind::Emit(event) => self.emit_event(b, pos, event)?,
+            StmtKind::Spawn(call) => self.spawn(b, pos, Task::Call(call))?,
+            StmtKind::SpawnBlock(body) => self.spawn(b, pos, Task::Block(body))?,
             StmtKind::On { .. } => {
                 return error(
                     pos,
@@ -2115,27 +2191,23 @@ impl<'a> Tables<'a> {
             self.expr(b, e, None)?;
             return Ok(());
         }
-        let ExprKind::Call(callee, args) = &e.kind else {
+        let Some((callee, args)) = Self::as_call(b, e) else {
             return error(e.pos, "E0215", "this value is not used", None);
         };
         match &callee.kind {
             ExprKind::Name(n) if n == "print" => {
-                let [Arg { name: None, value }] = args.as_slice() else {
+                let [Arg { name: None, value }] = args else {
                     return error(e.pos, "E0216", "`print` takes one value", None);
                 };
                 let (src, ty) = self.expr(b, value, None)?;
                 let enum_id = self.printable(value.pos, &ty)?;
                 b.emit(Instr::Print { src, enum_id });
             }
-            // `module.function()` is a plain call, handled below.
-            ExprKind::Member(target, method) if self.item_at(b, callee)?.is_none() => {
-                let (_, _, pending) = self.member_call(b, e.pos, target, method, args, true)?;
+            _ => {
+                let (_, _, pending) = self.call(b, e.pos, callee, args, true)?;
                 if let Some((at, error_type)) = pending {
                     Self::route_to_catch(b, e.pos, at, &error_type)?;
                 }
-            }
-            _ => {
-                self.expr(b, e, None)?;
             }
         }
         Ok(())
@@ -2564,8 +2636,11 @@ impl<'a> Tables<'a> {
                 });
                 (dst, ty)
             }
-            ExprKind::Call(callee, args) => {
-                let (dst, ty, pending) = self.call(b, pos, callee, args)?;
+            ExprKind::Await(_) | ExprKind::Call(..) => {
+                let Some((callee, args)) = Self::as_call(b, e) else {
+                    return error(pos, "E0501", "`await` goes before a call", None);
+                };
+                let (dst, ty, pending) = self.call(b, pos, callee, args, false)?;
                 if let Some((at, error_type)) = pending {
                     Self::route_to_catch(b, pos, at, &error_type)?;
                 }
@@ -2639,12 +2714,63 @@ impl<'a> Tables<'a> {
         Ok(dst)
     }
 
+    /// A call, checking that it has `await` if it waits, and only then. As a `statement` its
+    /// value is not used.
     fn call(
         &mut self,
         b: &mut Body,
         pos: Pos,
         callee: &'a Expr,
         args: &'a [Arg],
+        statement: bool,
+    ) -> Res<(Reg, Ty, Pending)> {
+        // The calls inside the arguments have their own.
+        let awaited = std::mem::take(&mut b.awaited);
+        b.waits = false;
+        let result = self.dispatch(b, pos, callee, args, statement)?;
+        match (awaited, std::mem::take(&mut b.waits)) {
+            (false, true) => error(
+                pos,
+                "E0502",
+                "the result of an `async fn` has to be waited for",
+                Some("write `await` before the call, or start it with `spawn`"),
+            ),
+            (true, false) => error(
+                pos,
+                "E0501",
+                "this is not an `async fn`: there is nothing to wait for",
+                Some("call it without `await` or `spawn`"),
+            ),
+            (true, true) if !b.is_async => error(
+                pos,
+                "E0503",
+                "`await` only works in an `async fn` or in a `spawn:` block",
+                Some("start it with `spawn`, so the window does not freeze"),
+            ),
+            _ => Ok(result),
+        }
+    }
+
+    /// The call an expression is, taking note of the `await` before it.
+    fn as_call<'e>(b: &mut Body, e: &'e Expr) -> Option<(&'e Expr, &'e [Arg])> {
+        let (call, awaited) = match &e.kind {
+            ExprKind::Await(inner) => (&**inner, true),
+            _ => (e, false),
+        };
+        let ExprKind::Call(callee, args) = &call.kind else {
+            return None;
+        };
+        b.awaited = awaited;
+        Some((callee, args))
+    }
+
+    fn dispatch(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        callee: &'a Expr,
+        args: &'a [Arg],
+        statement: bool,
     ) -> Res<(Reg, Ty, Pending)> {
         if matches!(&callee.kind, ExprKind::Name(n) if n == "print") {
             return error(pos, "E0208", "`print` gives no value", None);
@@ -2654,7 +2780,7 @@ impl<'a> Tables<'a> {
             Some((Item::Function(index), _)) => self.call_function(b, pos, index, args),
             _ => match &callee.kind {
                 ExprKind::Member(target, method) => {
-                    self.member_call(b, pos, target, method, args, false)
+                    self.member_call(b, pos, target, method, args, statement)
                 }
                 ExprKind::Name(name)
                     if b.component
@@ -2780,6 +2906,7 @@ impl<'a> Tables<'a> {
         let ret = signature.ret.clone();
         let fails = signature.fails.clone();
         let home = signature.module;
+        let is_async = signature.is_async;
         let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = signature
             .params
             .iter()
@@ -2801,6 +2928,7 @@ impl<'a> Tables<'a> {
             on_error: error_reg.map(|reg| OnError { to: 0, reg }),
             keep_self: false,
         });
+        b.waits = is_async;
         Ok((dst, ret, fails.map(|ty| (at, ty))))
     }
 
@@ -2888,10 +3016,10 @@ impl<'a> Tables<'a> {
 
     /// `try call(...)`
     fn try_expr(&mut self, b: &mut Body, pos: Pos, inner: &'a Expr) -> Res<(Reg, Ty)> {
-        let ExprKind::Call(callee, args) = &inner.kind else {
+        let Some((callee, args)) = Self::as_call(b, inner) else {
             return error(pos, "E0228", "`try` goes before a call that can fail", None);
         };
-        let (dst, ty, pending) = self.call(b, inner.pos, callee, args)?;
+        let (dst, ty, pending) = self.call(b, inner.pos, callee, args, false)?;
         let Some((at, error_type)) = pending else {
             return error(pos, "E0228", "this call cannot fail", Some("remove `try`"));
         };
@@ -2908,6 +3036,13 @@ impl<'a> Tables<'a> {
             b.emit(Instr::Abort { message });
         } else if b.fails.as_ref() == Some(&error_type) {
             b.emit(Instr::Fail { src: reg });
+        } else if b.inline {
+            return error(
+                pos,
+                "E0229",
+                "`try` needs somebody to give the error to",
+                Some("handle it here: put the call in a `try:` block with `catch`"),
+            );
         } else {
             return error(
                 pos,
@@ -2951,8 +3086,8 @@ impl<'a> Tables<'a> {
     /// `left or right`: boolean, or a default for `T?` and for a call that can fail.
     fn or(&mut self, b: &mut Body, pos: Pos, left: &'a Expr, right: &'a Expr) -> Res<(Reg, Ty)> {
         let dst = Self::register(b, pos, 1)?;
-        let (src, ty, pending) = if let ExprKind::Call(callee, args) = &left.kind {
-            self.call(b, left.pos, callee, args)?
+        let (src, ty, pending) = if let Some((callee, args)) = Self::as_call(b, left) {
+            self.call(b, left.pos, callee, args, false)?
         } else {
             let (r, ty) = self.expr(b, left, None)?;
             (r, ty, None)
@@ -3202,6 +3337,7 @@ impl<'a> Tables<'a> {
         }
         let signature = &self.signatures[method.index - 1];
         let home = signature.module;
+        let is_async = signature.is_async;
         let ret = signature.ret.clone();
         let fails = signature.fails.clone();
         let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = signature
@@ -3237,6 +3373,7 @@ impl<'a> Tables<'a> {
             on_error: error_reg.map(|reg| OnError { to: 0, reg }),
             keep_self,
         });
+        b.waits = is_async;
         if keep_self {
             b.emit(Instr::Set {
                 root: place.root,

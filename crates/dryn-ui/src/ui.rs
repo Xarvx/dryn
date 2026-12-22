@@ -70,6 +70,8 @@ struct Words {
     size: f32,
     /// Width and rows of a field, whose text does not change its size.
     field: Option<(f32, f32)>,
+    /// Lines only break between words, even if it has to take more space.
+    unbroken: bool,
 }
 
 /// What a widget does with the pointer and the keyboard.
@@ -165,6 +167,7 @@ fn leaf(text: &str, size: f32) -> Node<Words> {
             text: text.to_owned(),
             size,
             field: None,
+            unbroken: false,
         }),
         children: Vec::new(),
     }
@@ -179,15 +182,21 @@ fn layout_node<M>(element: &Element<M>, scale: f32) -> Node<Words> {
             style,
             ..leaf(words, size)
         },
-        Kind::Button { label, .. } => Node {
-            style: Style {
-                align: dryn_layout::Align::Center,
-                justify: dryn_layout::Align::Center,
-                ..style
-            },
-            content: None,
-            children: vec![leaf(label, size)],
-        },
+        Kind::Button { label, .. } => {
+            let mut label = leaf(label, size);
+            if let Some(words) = &mut label.content {
+                words.unbroken = true;
+            }
+            Node {
+                style: Style {
+                    align: dryn_layout::Align::Center,
+                    justify: dryn_layout::Align::Center,
+                    ..style
+                },
+                content: None,
+                children: vec![label],
+            }
+        }
         Kind::Field { multiline, .. } => Node {
             style,
             content: Some(Words {
@@ -197,6 +206,7 @@ fn layout_node<M>(element: &Element<M>, scale: f32) -> Node<Words> {
                     FIELD_WIDTH * scale,
                     if *multiline { AREA_ROWS } else { 1.0 },
                 )),
+                unbroken: false,
             }),
             children: Vec::new(),
         },
@@ -440,6 +450,14 @@ where
             if let Some((width, rows)) = words.field {
                 return (width, TextEngine::line_height(words.size) * rows);
             }
+            let limit = limit.map(|limit| {
+                if words.unbroken {
+                    // Rounded up, or the last letter would not fit.
+                    limit.max(text.longest_word(&words.text, words.size).ceil())
+                } else {
+                    limit
+                }
+            });
             let layout = text.layout(&words.text, words.size, limit);
             (layout.width.ceil(), layout.height)
         });

@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: 54dbe11a8b04a9e9 -->
+<!-- source: docs/dscript-spec.md | hash: 6ca3f9ad1d577465 -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -414,6 +414,8 @@ fn on_press():
 - `spawn llamada()` es la forma corta de una sola llamada.
 - `spawn` devuelve un `Task[T]`. Puedes esperarlo con `await` o cancelarlo con `.cancel()`.
 - Las tareas se cancelan si su componente se destruye.
+- **[Propuesta]** (registro 0021) Una tarea empieza cuando termina el evento que la lanzó. Recibe una copia de las variables que la rodean, y trata sus errores dentro.
+- **[Propuesta]** (registro 0021) `files.pick_open()`, `files.pick_save()`, `files.read_text(path)` y `files.write_text(path, text)` necesitan `await`. Las dos últimas fallan con `files.FileError`, que tiene un `message`.
 - Para trabajo pesado de CPU, usa `offload` (sección 12).
 
 ## 12. Concurrencia: hilos y `shared` **[Decidido]**
@@ -848,17 +850,24 @@ import files
 pub component Notepad:
     state text = ""
     state path: Text? = none
+    state problem = ""
 
     async fn open():                        # private
         if let p = await files.pick_open():
-            path = p
-            text = try files.read_text(p)
+            try:
+                text = await files.read_text(p)
+                path = p
+            catch e:
+                problem = e.message
 
     async fn save():                        # private
         let target = path or await files.pick_save()
         if let d = target:
-            try files.write_text(d, text)
-            path = d
+            try:
+                await files.write_text(d, text)
+                path = d
+            catch e:
+                problem = e.message
 
     view:
         Column:
@@ -870,6 +879,8 @@ pub component Notepad:
                     on click:
                         spawn save()
                 Text path or t"Untitled"
+            if problem != "":
+                Text problem
             TextArea value = text fill = true:
                 on change v:
                     text = v
@@ -880,7 +891,7 @@ Notas del ejemplo:
 - Solo `Notepad` es público. Las funciones y el estado son privados.
 - `ruta or await files.pick_save()` da un valor por defecto asíncrono.
 - `spawn` evita bloquear la interfaz.
-- Un error en `try` se muestra en la ventana de depuración.
+- Una tarea trata sus errores con `try:` y `catch`: no tiene a quién dárselos.
 - Los textos usan `t"..."`, así que la app es traducible.
 
 ## 21. Ejemplo: petición HTTP

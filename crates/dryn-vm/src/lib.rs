@@ -11,9 +11,9 @@ mod verify;
 mod vm;
 
 pub use bytecode::{
-    BinOp, Class, Component, Constant, Function, Instr, Listener, OnError, Program, Property, Reg,
-    Step, Trigger, Widget,
+    BinOp, Class, Component, Constant, Function, Instr, Listener, Native, OnError, Program,
+    Property, Reg, Step, Trigger, Widget,
 };
 pub use value::{Dict, Items, Key, Object, Value};
 pub use verify::{VerifyError, verify};
-pub use vm::{Handler, Leak, MAX_CALL_DEPTH, Node, Report, RuntimeError, Session, run};
+pub use vm::{Handler, Leak, MAX_CALL_DEPTH, Node, Report, Request, RuntimeError, Session, run};

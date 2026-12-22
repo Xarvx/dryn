@@ -3,14 +3,14 @@
 //! The interpreter loop.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::io::Write;
 use std::rc::{Rc, Weak};
 
 use crate::value::Dead;
 use crate::verify::verify;
-use crate::{BinOp, Function, Instr, Items, Object, OnError, Program, Reg, Step, Value};
+use crate::{BinOp, Function, Instr, Items, Native, Object, OnError, Program, Reg, Step, Value};
 use crate::{Dict, Key, Property, Trigger, Widget};
 
 /// Deepest chain of calls before the program stops.
@@ -213,6 +213,40 @@ type Listeners = HashMap<usize, Vec<(u32, Handler)>>;
 /// in use, the function and instruction that place it, and how many came before from there.
 type Place = (usize, usize, usize, usize);
 
+/// Something a task needs from the host, which answers with [`Session::resume`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Request {
+    /// The task that waits.
+    pub task: u64,
+    /// What to do.
+    pub call: Native,
+    /// With what.
+    pub args: Vec<Value>,
+}
+
+/// What a task waits for.
+struct Wait {
+    call: Native,
+    args: Vec<Value>,
+    dst: Reg,
+    on_error: Option<OnError>,
+}
+
+/// A task that waits for the host.
+struct Waiting {
+    id: u64,
+    task: Task,
+    dst: Reg,
+    on_error: Option<OnError>,
+}
+
+/// Code started with `spawn`.
+struct Task {
+    frames: Vec<Frame>,
+    /// The first value it was given, which is the component it belongs to, if it does.
+    owner: Option<Weak<Object>>,
+}
+
 /// What a call leaves for the host.
 #[derive(Default)]
 struct Host {
@@ -225,6 +259,10 @@ struct Host {
     listeners: Listeners,
     /// What the outermost function returned.
     result: Value,
+    /// Tasks that have not run yet.
+    started: VecDeque<Task>,
+    /// Set when the code that is running must stop and wait.
+    wait: Option<Wait>,
 }
 
 impl Tree {
@@ -254,6 +292,9 @@ pub struct Session<'o> {
     host: Host,
     out: Box<dyn Write + 'o>,
     app: Value,
+    waiting: Vec<Waiting>,
+    requests: Vec<Request>,
+    next_task: u64,
 }
 
 impl<'o> Session<'o> {
@@ -282,31 +323,37 @@ impl<'o> Session<'o> {
             host,
             out,
             app: Value::Unit,
+            waiting: Vec::new(),
+            requests: Vec::new(),
+            next_task: 0,
         };
         session.call(0, Vec::new())?;
         if let Some(component) = component {
             session.app = session.call(component.create, Vec::new())?;
         }
+        session.run_started()?;
         Ok(session)
     }
 
     fn call(&mut self, func: u32, args: Vec<Value>) -> Result<Value, RuntimeError> {
         let index = func as usize;
-        let invalid = || RuntimeError {
-            code: BAD,
-            file: 0,
-            line: 0,
-            message: "invalid bytecode".to_owned(),
-        };
         let function = self.program.functions.get(index).ok_or_else(invalid)?;
         let mut frame = new_frame(function, index, 0);
         for (slot, value) in frame.regs.iter_mut().zip(args) {
             *slot = value;
         }
-        let mut frames = vec![frame];
+        match self.run(&mut vec![frame])? {
+            None => Ok(std::mem::take(&mut self.host.result)),
+            // The verifier only lets tasks wait.
+            Some(_) => Err(invalid()),
+        }
+    }
+
+    /// Runs until the frames end or have to wait.
+    fn run(&mut self, frames: &mut Vec<Frame>) -> Result<Option<Wait>, RuntimeError> {
         let result = execute(
             &self.program,
-            &mut frames,
+            frames,
             &self.dead,
             &mut self.objects,
             &mut self.host,
@@ -314,11 +361,82 @@ impl<'o> Session<'o> {
         );
         if result.is_err() {
             // A program stopped by an error runs no more `drop` blocks.
-            drop(frames);
+            frames.clear();
+            self.forget_tasks();
             self.host.tree = None;
             self.dead.borrow_mut().clear();
         }
-        result.map(|()| std::mem::take(&mut self.host.result))
+        result
+    }
+
+    fn forget_tasks(&mut self) {
+        self.waiting.clear();
+        self.requests.clear();
+        self.host.started.clear();
+    }
+
+    /// Runs the tasks that were started, oldest first, until each one ends or waits.
+    fn run_started(&mut self) -> Result<(), RuntimeError> {
+        while let Some(task) = self.host.started.pop_front() {
+            self.advance(task)?;
+        }
+        Ok(())
+    }
+
+    fn advance(&mut self, mut task: Task) -> Result<(), RuntimeError> {
+        if let Some(wait) = self.run(&mut task.frames)? {
+            let id = self.next_task;
+            self.next_task += 1;
+            self.requests.push(Request {
+                task: id,
+                call: wait.call,
+                args: wait.args,
+            });
+            self.waiting.push(Waiting {
+                id,
+                task,
+                dst: wait.dst,
+                on_error: wait.on_error,
+            });
+        }
+        Ok(())
+    }
+
+    /// Whether [`Session::take_requests`] has something to give.
+    #[must_use]
+    pub fn has_requests(&self) -> bool {
+        !self.requests.is_empty()
+    }
+
+    /// What the tasks need from the host since the last time it was asked. The host answers
+    /// each one with [`Session::resume`].
+    pub fn take_requests(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// Gives a task what it waits for, or why it failed, and lets it run. A task that was
+    /// cancelled is ignored.
+    ///
+    /// # Errors
+    ///
+    /// See [`run`].
+    pub fn resume(&mut self, task: u64, answer: Result<Value, String>) -> Result<(), RuntimeError> {
+        let Some(at) = self.waiting.iter().position(|w| w.id == task) else {
+            return Ok(());
+        };
+        let mut waiting = self.waiting.remove(at);
+        let frame = waiting.task.frames.last_mut().ok_or_else(invalid)?;
+        let (reg, value) = match (answer, waiting.on_error) {
+            (Ok(value), _) => (waiting.dst, value),
+            (Err(why), Some(handler)) => {
+                frame.pc = handler.to;
+                (handler.reg, Value::Text(why.as_str().into()))
+            }
+            (Err(_), None) => return Err(invalid()),
+        };
+        frame.set(reg, value).map_err(|_| invalid())?;
+        self.advance(waiting.task)?;
+        self.run_started()
     }
 
     /// Runs the `drop` blocks of what the host has released, such as old widgets, and writes
@@ -357,9 +475,29 @@ impl<'o> Session<'o> {
         self.call(component.view, vec![self.app.clone()])?;
         let tree = self.host.tree.take().unwrap_or_default();
         // Those that are no longer shown are released here.
-        self.host.children = tree.children;
+        let old = std::mem::replace(&mut self.host.children, tree.children);
         self.host.listeners = tree.listeners;
+        self.cancel(&old);
         Ok(tree.done)
+    }
+
+    /// Cancels the tasks of the components that are no longer in the view.
+    fn cancel(&mut self, old: &HashMap<Place, Rc<Object>>) {
+        if self.waiting.is_empty() {
+            return;
+        }
+        let shown: HashSet<_> = self.host.children.values().map(Rc::as_ptr).collect();
+        let gone: HashSet<_> = old
+            .values()
+            .map(Rc::as_ptr)
+            .filter(|c| !shown.contains(c))
+            .collect();
+        self.waiting.retain(|w| {
+            let owner = w.task.owner.as_ref();
+            !owner.is_some_and(|o| gone.contains(&o.as_ptr()))
+        });
+        let alive: HashSet<u64> = self.waiting.iter().map(|w| w.id).collect();
+        self.requests.retain(|r| alive.contains(&r.task));
     }
 
     /// Runs what a widget does on an event. `value` is what the event gives, if it gives
@@ -371,7 +509,7 @@ impl<'o> Session<'o> {
     pub fn fire(&mut self, handler: &Handler, value: Option<Value>) -> Result<(), RuntimeError> {
         let args = handler.args.iter().cloned().chain(value).collect();
         self.call(handler.func, args)?;
-        Ok(())
+        self.run_started()
     }
 
     /// Releases the component and reports the objects that were never freed. Widgets and
@@ -381,6 +519,7 @@ impl<'o> Session<'o> {
     ///
     /// See [`run`].
     pub fn finish(mut self) -> Result<Report, RuntimeError> {
+        self.forget_tasks();
         self.app = Value::Unit;
         self.host.children.clear();
         self.host.listeners.clear();
@@ -391,6 +530,7 @@ impl<'o> Session<'o> {
 
 impl Drop for Session<'_> {
     fn drop(&mut self) {
+        self.forget_tasks();
         // Objects that hold each other would never be freed otherwise.
         self.app = Value::Unit;
         self.host.children.clear();
@@ -405,9 +545,24 @@ impl Drop for Session<'_> {
 /// # Errors
 ///
 /// Returns a [`RuntimeError`] for an arithmetic failure, an index out of range, too deep
-/// recursion, a failed write or malformed bytecode.
+/// recursion, a failed write, a task that waits for a window or malformed bytecode.
 pub fn run(program: &Program, out: &mut dyn Write) -> Result<Report, RuntimeError> {
-    Session::start(program.clone(), Box::new(out))?.finish()
+    let session = Session::start(program.clone(), Box::new(out))?;
+    if let Some(waiting) = session.waiting.first() {
+        // The last frame is the function that stands for the host: its caller says more.
+        let frames = &waiting.task.frames;
+        let frame = frames.iter().rev().nth(1).or(frames.last());
+        let (file, line) = frame.map_or((0, 0), |f| {
+            location(program, f.func, f.pc.saturating_sub(1))
+        });
+        return Err(RuntimeError {
+            code: "R0008",
+            file,
+            line,
+            message: "only an app with a window can wait for this".to_owned(),
+        });
+    }
+    session.finish()
 }
 
 fn execute(
@@ -417,7 +572,7 @@ fn execute(
     objects: &mut Objects,
     host: &mut Host,
     out: &mut dyn Write,
-) -> Result<(), RuntimeError> {
+) -> Result<Option<Wait>, RuntimeError> {
     loop {
         // Run `drop` for what the last instruction released, first released first.
         let released = std::mem::take(&mut *dead.borrow_mut());
@@ -430,7 +585,7 @@ fn execute(
             })?;
         }
         let Some(frame) = frames.last() else {
-            return Ok(());
+            return Ok(None);
         };
         let (file, line) = location(program, frame.func, frame.pc);
         step(program, frames, dead, objects, host, out).map_err(|(code, message)| {
@@ -441,6 +596,18 @@ fn execute(
                 message,
             }
         })?;
+        if host.wait.is_some() {
+            return Ok(host.wait.take());
+        }
+    }
+}
+
+fn invalid() -> RuntimeError {
+    RuntimeError {
+        code: BAD,
+        file: 0,
+        line: 0,
+        message: "invalid bytecode".to_owned(),
     }
 }
 
@@ -871,6 +1038,41 @@ fn step(
                 next.discard = true;
                 frames.push(next);
             }
+        }
+        Instr::Spawn { func, args, argc } => {
+            // A view only describes: it cannot start anything.
+            if host.tree.is_some() {
+                return Err(bad());
+            }
+            let index = *func as usize;
+            let function = program.functions.get(index).ok_or_else(bad)?;
+            let mut next = new_frame(function, index, 0);
+            next.discard = true;
+            let args = frame.range(*args, *argc)?;
+            for (slot, value) in next.regs.iter_mut().zip(args) {
+                slot.clone_from(value);
+            }
+            let owner = match args.first() {
+                Some(Value::Object(owner)) => Some(Rc::downgrade(owner)),
+                _ => None,
+            };
+            host.started.push_back(Task {
+                frames: vec![next],
+                owner,
+            });
+        }
+        Instr::Native {
+            call,
+            dst,
+            args,
+            on_error,
+        } => {
+            host.wait = Some(Wait {
+                call: *call,
+                args: frame.range(*args, call.params())?.to_vec(),
+                dst: *dst,
+                on_error: *on_error,
+            });
         }
         Instr::Print { src, enum_id } => {
             let mut text = String::new();

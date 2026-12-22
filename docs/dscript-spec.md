@@ -412,6 +412,8 @@ fn on_press():
 - `spawn call()` is the short form for a single call.
 - `spawn` returns a `Task[T]`. You can wait for it with `await` or cancel it with `.cancel()`.
 - Tasks are cancelled if their component is destroyed.
+- **[Proposal]** (record 0021) A task starts when the event that launched it ends. It gets a copy of the variables around it, and handles its errors inside.
+- **[Proposal]** (record 0021) `files.pick_open()`, `files.pick_save()`, `files.read_text(path)` and `files.write_text(path, text)` need `await`. The last two fail with `files.FileError`, which has a `message`.
 - For heavy CPU work, use `offload` (section 12).
 
 ## 12. Concurrency: threads and `shared` **[Decided]**
@@ -846,17 +848,24 @@ import files
 pub component Notepad:
     state text = ""
     state path: Text? = none
+    state problem = ""
 
     async fn open():                        # private
         if let p = await files.pick_open():
-            path = p
-            text = try files.read_text(p)
+            try:
+                text = await files.read_text(p)
+                path = p
+            catch e:
+                problem = e.message
 
     async fn save():                        # private
         let target = path or await files.pick_save()
         if let d = target:
-            try files.write_text(d, text)
-            path = d
+            try:
+                await files.write_text(d, text)
+                path = d
+            catch e:
+                problem = e.message
 
     view:
         Column:
@@ -868,6 +877,8 @@ pub component Notepad:
                     on click:
                         spawn save()
                 Text path or t"Untitled"
+            if problem != "":
+                Text problem
             TextArea value = text fill = true:
                 on change v:
                     text = v
@@ -878,7 +889,7 @@ Notes on the example:
 - Only `Notepad` is public. Functions and state are private.
 - `path or await files.pick_save()` gives an asynchronous default value.
 - `spawn` avoids blocking the UI.
-- An error in `try` shows in the debug window.
+- A task handles its errors with `try:` and `catch`: it has nobody to give them to.
 - Texts use `t"..."`, so the app is translatable.
 
 ## 21. Example: HTTP request

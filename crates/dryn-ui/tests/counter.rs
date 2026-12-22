@@ -126,3 +126,22 @@ fn semantics_scale_and_direction() {
     // A window with no room still draws.
     large.draw(1, 1, 1.0);
 }
+
+#[test]
+fn a_long_text_does_not_break_the_words_of_a_button() {
+    let mut ui = Ui::new(
+        0_i64,
+        |_: &i64| row([button("Guardar", 1), text("/una/ruta/muy/larga".repeat(20))]),
+        |_: &mut i64, _| {},
+    );
+    ui.draw(2000, 400, 1.0);
+    let alone = ui.semantics()[0].area;
+    ui.draw(400, 400, 1.0);
+    let squeezed = ui.semantics()[0].area;
+    assert!(
+        (squeezed.width - alone.width).abs() < 1.5,
+        "{squeezed:?} {alone:?}"
+    );
+    let path = ui.semantics()[1].area;
+    assert!(path.x + path.width <= 400.5, "{path:?}");
+}

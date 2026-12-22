@@ -244,7 +244,7 @@ fn errors_have_codes() {
     assert_eq!(code("enum E:\n    a(Int)\n"), "E0110");
     assert_eq!(code("type T:\n    drop:\n        f()\n"), "E0108");
     assert_eq!(code("component C:\n    x\n"), "E0101");
-    assert_eq!(code("async fn f(): g()\n"), "E0102");
+    assert_eq!(code("let t = spawn g()\n"), "E0102");
     assert_eq!(code("let x = \"a\\q\"\n"), "E0116");
     assert_eq!(code("let x = \"{a b}\"\n"), "E0101");
     assert_eq!(code("if a:\n\tb\n"), "E0001");

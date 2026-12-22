@@ -7,7 +7,7 @@
 
 use dryn_core::{Event, Key, Move};
 use dryn_dscript::{compile, compile_program, parse, to_source};
-use dryn_platform::App;
+use dryn_platform::{Answer, App, Job};
 use dryn_runtime::ProgramApp;
 use dryn_vm::Program;
 
@@ -603,26 +603,151 @@ fn a_field_without_a_label_is_a_warning() {
     );
 }
 
+/// Compiles a program that imports modules of the language.
+fn start_with_modules<'o>(src: &str, out: &'o mut Vec<u8>) -> ProgramApp<'o> {
+    let load = |name: &str| Err(format!("no file {name}"));
+    let program = compile_program("main", parse(src).unwrap(), None, load).unwrap();
+    let mut app = ProgramApp::start(program.program, Box::new(out)).unwrap();
+    app.draw(600, 400, 1.0);
+    app
+}
+
+/// The only job the app needs now.
+fn job(app: &mut ProgramApp<'_>) -> (u64, Job) {
+    let mut jobs = app.take_jobs();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    jobs.remove(0)
+}
+
+fn answer(app: &mut ProgramApp<'_>, id: u64, answer: Answer) {
+    assert!(app.job_done(id, answer));
+    app.draw(600, 400, 1.0);
+}
+
+#[allow(clippy::unnecessary_wraps)] // It is what a job gives.
+fn some(text: &str) -> Answer {
+    Ok(Some(text.to_owned()))
+}
+
 #[test]
-fn the_notes_example_keeps_several_lines() {
+fn the_notes_example_opens_and_saves() {
     let mut out = Vec::new();
-    let mut app = start(include_str!("../../../examples/notes.ds"), &mut out);
+    let mut app = start_with_modules(include_str!("../../../examples/notes.ds"), &mut out);
     app.event(Event::Key(Key::BackTab));
     write(&mut app, "uno");
     app.event(Event::Key(Key::Enter));
     write(&mut app, "dos");
-    let area = |app: &ProgramApp<'_>| {
-        let area = app.semantics().iter().find(|s| s.value.is_some()).unwrap();
-        (
-            area.value.clone().unwrap(),
-            area.name.clone(),
-            area.area.height,
-        )
+    let value = |app: &ProgramApp<'_>| {
+        let area = app.semantics().iter().find(|s| s.name == "Nota").unwrap();
+        assert!(area.area.height > 200.0);
+        area.value.clone().unwrap()
     };
-    let (value, name, height) = area(&app);
-    assert_eq!((value.as_str(), name.as_str()), ("uno\ndos", "Nota"));
-    assert!(height > 250.0, "{height}");
-    click(&mut app, "Nueva");
-    assert_eq!(area(&app).0, "");
+    assert_eq!(value(&app), "uno\ndos");
+
+    // Cancelling leaves everything as it was.
+    click(&mut app, "Guardar");
+    let (id, pick) = job(&mut app);
+    assert_eq!(pick, Job::PickSave);
+    answer(&mut app, id, Ok(None));
+    assert_eq!(app.take_jobs(), []);
+
+    click(&mut app, "Guardar");
+    let (id, _) = job(&mut app);
+    answer(&mut app, id, some("a.txt"));
+    let (id, save) = job(&mut app);
+    let saved = Job::WriteText {
+        path: "a.txt".to_owned(),
+        text: "uno\ndos".to_owned(),
+    };
+    assert_eq!(save, saved);
+    // The window goes on while it is being saved.
+    app.event(Event::Key(Key::BackTab));
+    write(&mut app, "!");
+    answer(&mut app, id, Ok(None));
+    assert_eq!(value(&app), "!uno\ndos");
+    assert!(names(&app).contains(&"a.txt".to_owned()));
+    // It knows where to save now, and says why it could not.
+    click(&mut app, "Guardar");
+    let (id, _) = job(&mut app);
+    answer(&mut app, id, Err("disk full".to_owned()));
+    assert!(names(&app).contains(&"disk full".to_owned()));
+
+    click(&mut app, "Abrir");
+    let (id, pick) = job(&mut app);
+    assert_eq!(pick, Job::PickOpen);
+    answer(&mut app, id, some("b.txt"));
+    let (id, read) = job(&mut app);
+    assert_eq!(read, Job::ReadText("b.txt".to_owned()));
+    answer(&mut app, id, some("tres"));
+    assert_eq!(value(&app), "tres");
+    assert!(!names(&app).contains(&"disk full".to_owned()));
+    // Closing with a dialog open is not a leak, and a late answer does nothing.
+    click(&mut app, "Abrir");
+    app.job_done(99, some("late"));
     assert_eq!(app.finish().unwrap().leaks, []);
+}
+
+#[test]
+fn tasks_run_after_the_event_and_keep_their_copies() {
+    let src = "import files
+async fn twice(path: Text) -> Text fails files.FileError:
+    let a = try await files.read_text(path)
+    let b = await files.read_text(path) or \"?\"
+    return \"{a}{b}\"
+pub component C:
+    state log = \"\"
+    fn go():
+        for name in [\"a\", \"b\"]:
+            spawn:
+                let text = await twice(name) or \"-\"
+                log = \"{log}{name}={text};\"
+        log = \"start;\"
+    view:
+        Button \"{log}!\":
+            on click: go()
+";
+    let mut out = Vec::new();
+    let mut app = start_with_modules(src, &mut out);
+    click(&mut app, "!");
+    assert_eq!(names(&app), ["start;!"]);
+    let first = app.take_jobs();
+    assert_eq!(first.len(), 2);
+    // The answers can come in any order.
+    answer(&mut app, first[1].0, some("1"));
+    answer(&mut app, first[0].0, Err("gone".to_owned()));
+    let (id, _) = job(&mut app);
+    answer(&mut app, id, some("2"));
+    assert_eq!(names(&app), ["start;a=-;b=12;!"]);
+    assert_eq!(app.finish().unwrap().leaks, []);
+}
+
+#[test]
+fn a_component_that_goes_away_cancels_its_tasks() {
+    let src = "import files
+component Child:
+    state text = \"load\"
+    async fn load():
+        text = await files.read_text(\"a\") or \"-\"
+        print(\"never\")
+    view:
+        Button text:
+            on click: spawn load()
+pub component Main:
+    state shown = true
+    view:
+        Column:
+            if shown:
+                Child
+            Button \"hide\":
+                on click: shown = false
+";
+    let mut out = Vec::new();
+    let mut app = start_with_modules(src, &mut out);
+    click(&mut app, "load");
+    let (id, _) = job(&mut app);
+    click(&mut app, "hide");
+    answer(&mut app, id, some("text"));
+    assert_eq!(names(&app), ["hide"]);
+    assert_eq!(app.finish().unwrap().leaks, []);
+    assert_eq!(String::from_utf8(out).unwrap(), "");
 }

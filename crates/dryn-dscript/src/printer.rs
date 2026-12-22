@@ -242,6 +242,10 @@ impl Printer {
                     .map_or_else(String::new, |b| format!(" {b}"));
                 self.block(&format!("on {event}{binding}"), comment, body);
             }
+            StmtKind::Spawn(call) => {
+                self.line(&format!("spawn {}", expr(call, level::ANY)), comment);
+            }
+            StmtKind::SpawnBlock(body) => self.block("spawn", comment, body),
             StmtKind::Emit(event) => self.line(&format!("emit {event}"), comment),
             StmtKind::Import { path, alias } => {
                 let alias = alias
@@ -278,7 +282,13 @@ impl Printer {
             .into_iter()
             .chain(f.params.iter().map(param))
             .collect();
-        let mut header = format!("{}fn {}({})", visibility(f.vis), f.name, params.join(", "));
+        let mut header = format!(
+            "{}{}fn {}({})",
+            visibility(f.vis),
+            if f.is_async { "async " } else { "" },
+            f.name,
+            params.join(", ")
+        );
         if let Some(ty) = &f.ret {
             header.push_str(" -> ");
             header.push_str(&type_text(ty));
@@ -394,7 +404,7 @@ fn level_of(kind: &ExprKind) -> u8 {
         },
         ExprKind::Not(_) => level::NOT,
         ExprKind::Range(..) => level::RANGE,
-        ExprKind::Negate(_) | ExprKind::Try(_) => level::UNARY,
+        ExprKind::Negate(_) | ExprKind::Try(_) | ExprKind::Await(_) => level::UNARY,
         ExprKind::Call(..) | ExprKind::Member(..) | ExprKind::Index(..) => level::POSTFIX,
         _ => level::PRIMARY,
     }
@@ -451,6 +461,7 @@ fn expr(e: &Expr, needed: u8) -> String {
         ExprKind::Negate(inner) => format!("-{}", expr(inner, level::UNARY)),
         ExprKind::Not(inner) => format!("not {}", expr(inner, level::NOT)),
         ExprKind::Try(inner) => format!("try {}", expr(inner, level::UNARY)),
+        ExprKind::Await(inner) => format!("await {}", expr(inner, level::UNARY)),
         ExprKind::Binary(op, left, right) => {
             // Chains group to the left; comparisons do not chain at all.
             let left_needs = if own == level::COMPARE { own + 1 } else { own };

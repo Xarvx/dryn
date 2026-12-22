@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 8393aa4938070646 -->
+<!-- source: docs/reports/m3-progress.md | hash: 546d1cdf66dbdabf -->
 
 # Avance de M3
 
@@ -13,6 +13,7 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Propiedades: `fill`, `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando hay un componente. En un proyecto lee `entry` y `name` de `dryn.toml`.
 - Edición de texto, de una o varias líneas: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo (también con la rueda), y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
+- Tareas (registro 0021, propuesta): `async fn`, `await`, `spawn`, y el módulo `files` con los diálogos del sistema. La ventana sigue mientras una tarea espera.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
@@ -24,7 +25,7 @@ Varios contadores, cada uno un componente con su propio estado: `cargo run --rel
 
 Una lista de tareas, con un campo de texto: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
 
-Un lugar para escribir, todavía sin archivos: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
+Un bloc de notas que abre y guarda archivos de texto: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
 
 El mismo contador escrito en Rust es `cargo run --release -p dryn-ui --example counter`; añade `-- --cpu` para dibujar con la CPU.
 
@@ -46,6 +47,7 @@ El mismo contador escrito en Rust es `cargo run --release -p dryn-ui --example c
 - Cada paso de la rueda mueve 60 píxeles lógicos.
 - El cursor de texto no parpadea, así que una app en reposo no dibuja nada.
 - Izquierda y Derecha siguen el orden del texto, no el visual, en texto bidireccional (`docs/render-spec.md` tiene el orden visual como propuesta).
+- El texto de un botón nunca se parte dentro de una palabra: a su lado, un texto largo cede.
 - Una vista tiene un solo widget arriba del todo (`E0404`).
 - Una vista no puede cambiar el estado, ni siquiera a través de una función (`E0406`).
 - Un componente no escribe `self`: usa sus estados y funciones por su nombre.
@@ -75,6 +77,8 @@ La lista de tareas, en una ventana real de 800 x 600 con teclas y clics enviados
 
 Escribir en un `TextArea` con 5.000 líneas (270 KB), 100 teclas: 1,1 y 7,2 ms de CPU por tecla, en dos ejecuciones. Solo se recalcula el párrafo que cambia. Esa ventana usa de 158 a 159 MB, por encima de la meta de 150 MB para una app vacía. `dryn.exe` sigue en 11,6 MB.
 
+El bloc de notas con archivos, en una ventana real: cancelar, guardar en un archivo nuevo, abrir otro y abrir uno que no es texto, con los diálogos de Windows. Tras cuatro diálogos usaba de 166 a 167 MB (de 131 a 132 privados), probablemente porque los diálogos cargan partes de Windows, y 0 ms de CPU en 3 s en reposo. Dos ejecuciones. `dryn.exe` ocupa 11,8 MB.
+
 ## Biblioteca del portapapeles
 
 Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No está en el registro 0017 y espera aprobación. La alternativa es código propio para cada sistema, con `unsafe`. En Windows añade dos bibliotecas pequeñas (`clipboard-win` y `error-code`, BSL-1.0).
@@ -86,6 +90,8 @@ Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No
 ## Sin hacer
 
 `let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. `Stack`, `Box` y `Scroll`; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
+
+El bloc de notas no pregunta antes de perder cambios sin guardar, y el diálogo de guardar no añade `.txt`.
 
 En un campo de texto: arrastrar la barra de desplazamiento, que solo muestra la posición; doble clic, Mayús y clic, y el menú contextual. El portapapeles del sistema, los atajos con Control y un método de entrada real **no** se han probado en la ventana nueva: las pruebas los cubren solo sin el sistema.
 

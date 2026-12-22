@@ -1,4 +1,4 @@
-<!-- source: docs/roadmap.md | hash: 7be9ff1fd2947c8f -->
+<!-- source: docs/roadmap.md | hash: a6221ab222548e1a -->
 
 # Hoja de ruta de Dryn (borrador 0.2)
 
@@ -147,6 +147,8 @@ Salida:
 - Prueba de reposo: una app quieta no genera fotogramas.
 - Pruebas de imagen con el backend CPU.
 - Medición de memoria y arranque comparada con las metas de `render-spec.md`.
+
+Cambio de orden (registro 0021, propuesta): `async`, `await`, `spawn` y abrir y guardar archivos de texto vienen de M7, porque el Bloc de notas los necesita.
 
 ### M4 — Empaquetado de escritorio **[L]**
 

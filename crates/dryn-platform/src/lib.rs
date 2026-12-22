@@ -3,6 +3,8 @@
 //! Everything that depends on the operating system: windows and input.
 
 mod input;
+mod jobs;
 mod window;
 
+pub use jobs::{Answer, Job};
 pub use window::{App, Backend, Options, PlatformError, Summary, TextCursor, run};

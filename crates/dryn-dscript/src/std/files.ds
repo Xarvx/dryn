@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Zlib
+
+# The module `files`. `return native` stands for what the system does.
+
+## Why a file could not be read or written.
+pub type FileError:
+    pub message: Text
+
+## Asks the user for a file to open. It gives `none` if they cancel.
+pub async fn pick_open() -> Text?:
+    return native
+
+## Asks the user where to save a file. It gives `none` if they cancel.
+pub async fn pick_save() -> Text?:
+    return native
+
+## Reads a whole text file.
+pub async fn read_text(path: Text) -> Text fails FileError:
+    return native
+
+## Writes a text file, replacing what it had.
+pub async fn write_text(path: Text, text: Text) fails FileError:
+    return native

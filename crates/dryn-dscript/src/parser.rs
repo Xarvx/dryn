@@ -24,9 +24,7 @@ pub const MAX_CHAIN: u32 = 256;
 type Res<T> = Result<T, Diagnostic>;
 
 /// Keywords of features that arrive in later milestones.
-const LATER: &[&str] = &[
-    "watch", "async", "await", "spawn", "offload", "shared", "extern",
-];
+const LATER: &[&str] = &["watch", "async", "spawn", "offload", "shared", "extern"];
 
 struct Parser<'a> {
     src: &'a str,
@@ -332,6 +330,9 @@ impl<'a> Parser<'a> {
             Kind::Keyword("fn") if self.peek_at(1) == Kind::Ident => {
                 StmtKind::Function(self.function(vis, comment)?)
             }
+            Kind::Keyword("async") if self.peek_at(1) == Kind::Keyword("fn") => {
+                StmtKind::Function(self.function(vis, comment)?)
+            }
             Kind::Keyword("type") => self.type_decl(vis, false, comment)?,
             Kind::Keyword("ref") => {
                 self.bump();
@@ -382,6 +383,7 @@ impl<'a> Parser<'a> {
                 *comment = self.end_line()?;
                 StmtKind::Fail(e)
             }
+            Kind::Keyword("spawn") => self.spawn_stmt(comment)?,
             Kind::Keyword("import") => {
                 self.bump();
                 let path = self.dotted_name()?;
@@ -414,6 +416,16 @@ impl<'a> Parser<'a> {
             _ => self.expr_or_assign(comment)?,
         };
         Ok(kind)
+    }
+
+    fn spawn_stmt(&mut self, comment: &mut Option<String>) -> Res<StmtKind> {
+        self.bump();
+        if self.is_punct(":") {
+            return Ok(StmtKind::SpawnBlock(self.block(comment)?));
+        }
+        let call = self.expr()?;
+        *comment = self.end_line()?;
+        Ok(StmtKind::Spawn(call))
     }
 
     fn declare(
@@ -660,7 +672,13 @@ impl<'a> Parser<'a> {
         Ok(Pattern::Value(e))
     }
 
+    /// Whether `fn` or `async fn` comes next.
+    fn at_function(&self) -> bool {
+        self.is_word("fn") || self.is_word("async") && self.peek_at(1) == Kind::Keyword("fn")
+    }
+
     fn function(&mut self, vis: Visibility, comment: &mut Option<String>) -> Res<Function> {
+        let is_async = self.eat_word("async");
         self.bump();
         let name = self.name()?;
         self.expect("(")?;
@@ -697,6 +715,7 @@ impl<'a> Parser<'a> {
             params,
             ret,
             fails,
+            is_async,
             body,
         })
     }
@@ -760,7 +779,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let vis = self.visibility()?;
-            if self.is_word("fn") {
+            if self.at_function() {
                 let kind = MemberKind::Method(self.function(vis, &mut comment_after)?);
                 members.push(Member {
                     comments,
@@ -869,7 +888,7 @@ impl<'a> Parser<'a> {
                 let name = self.name()?;
                 comment_after = self.end_line()?;
                 MemberKind::Event { vis, name }
-            } else if self.is_word("fn") {
+            } else if self.at_function() {
                 MemberKind::Method(self.function(vis, &mut comment_after)?)
             } else if vis == Visibility::Private && self.eat_word("view") {
                 if self.is_word("on") {
@@ -1191,6 +1210,15 @@ impl<'a> Parser<'a> {
             return Ok(Expr {
                 pos,
                 kind: ExprKind::Try(Box::new(inner)),
+            });
+        }
+        if self.eat_word("await") {
+            self.enter()?;
+            let inner = self.unary()?;
+            self.depth -= 1;
+            return Ok(Expr {
+                pos,
+                kind: ExprKind::Await(Box::new(inner)),
             });
         }
         self.postfix()

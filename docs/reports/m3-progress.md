@@ -11,6 +11,7 @@ Date: 2026-12-22. Status: **in progress.**
 - DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Properties: `fill`, `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
 - Text editing, of one line or several: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text (also with the wheel), and text being composed by an input method, with the part being converted underlined thicker.
+- Tasks (record 0021, proposal): `async fn`, `await`, `spawn`, and the module `files` with the dialogs of the system. The window goes on while a task waits.
 - `dryn-render`: clipping to a rectangle, on both backends.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
@@ -22,7 +23,7 @@ Several counters, each one a component with its own state: `cargo run --release 
 
 A list of tasks, with a text field: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
 
-A place to write, without files yet: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
+A notepad that opens and saves text files: `cargo run --release -p dryn-cli -- run examples/notes.ds`.
 
 The same counter written in Rust is `cargo run --release -p dryn-ui --example counter`; add `-- --cpu` to draw on the CPU.
 
@@ -44,6 +45,7 @@ The same counter written in Rust is `cargo run --release -p dryn-ui --example co
 - Each step of the wheel moves 60 logical pixels.
 - The text cursor does not blink, so an idle app draws nothing.
 - Left and Right follow the order of the text, not the visual one, in bidirectional text (`docs/render-spec.md` has the visual order as a proposal).
+- The label of a button never breaks inside a word: next to it, a long text gives way.
 - A view has one widget at the top (`E0404`).
 - A view cannot change the state, not even through a function (`E0406`).
 - A component does not write `self`: it uses its states and functions by name.
@@ -73,6 +75,8 @@ The list of tasks, in a real 800 x 600 window with keys and clicks sent to it: 1
 
 Writing in a `TextArea` with 5,000 lines (270 KB), 100 keys: 1.1 and 7.2 ms of CPU for each key, in two runs. Only the paragraph that changes is laid out again. That window uses 158 to 159 MB, over the goal of 150 MB for an empty app. `dryn.exe` is still 11.6 MB.
 
+The notepad with files, in a real window: cancelling, saving to a new file, opening another and opening one that is not text, with the dialogs of Windows. After four dialogs it used 166 to 167 MB (131 to 132 private), probably because the dialogs load parts of Windows, and 0 ms of CPU in 3 s idle. Two runs. `dryn.exe` is 11.8 MB.
+
 ## Clipboard library
 
 Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It is not in record 0017 and waits for approval. The alternative is our own code for each system, with `unsafe`. On Windows it adds two small libraries (`clipboard-win` and `error-code`, BSL-1.0).
@@ -84,6 +88,8 @@ Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It i
 ## Not done
 
 `let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
+
+The notepad does not ask before losing changes that are not saved, and the save dialog does not add `.txt`.
 
 In a text field: dragging the scroll bar, which only shows the position; double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
 

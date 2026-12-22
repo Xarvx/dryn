@@ -16,6 +16,7 @@ use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowId};
 
 use crate::input::{Input, input};
+use crate::jobs::{Answer, Done, Job, Jobs};
 
 /// How to open the window.
 #[derive(Debug, Clone)]
@@ -59,6 +60,18 @@ pub trait App {
     /// Text to put in the clipboard, asked after each event.
     fn take_copied(&mut self) -> Option<String> {
         None
+    }
+
+    /// Work for the system, each with a number, asked when the window opens and after each
+    /// event. It is done while the window goes on.
+    fn take_jobs(&mut self) -> Vec<(u64, Job)> {
+        Vec::new()
+    }
+
+    /// The answer to a job. Returns whether the window must be drawn again.
+    fn job_done(&mut self, id: u64, answer: Answer) -> bool {
+        let _ = (id, answer);
+        false
     }
 
     /// Whether the window must close, asked after each event.
@@ -166,6 +179,7 @@ struct Runner<'a, A, R> {
     /// Opened the first time it is used.
     clipboard: Option<arboard::Clipboard>,
     screen: Option<Screen>,
+    jobs: Jobs,
     frames: u64,
     failure: Option<PlatformError>,
 }
@@ -185,7 +199,24 @@ where
         window.request_redraw();
         self.screen = Some(screen);
         self.window = Some(window);
+        self.start_jobs();
         Ok(())
+    }
+
+    fn start_jobs(&mut self) {
+        for (id, job) in self.app.take_jobs() {
+            self.jobs.start(id, job, self.window.as_ref());
+        }
+    }
+
+    /// What is left to do once the app has answered to something.
+    fn after(&mut self, events: &ActiveEventLoop, changed: bool) {
+        self.start_jobs();
+        if self.app.finished() {
+            events.exit();
+        } else if changed && let Some(window) = &self.window {
+            window.request_redraw();
+        }
     }
 
     fn redraw(&mut self) -> Result<(), PlatformError> {
@@ -288,7 +319,7 @@ where
     }
 }
 
-impl<A, R> ApplicationHandler for Runner<'_, A, R>
+impl<A, R> ApplicationHandler<Done> for Runner<'_, A, R>
 where
     A: App,
     R: FnMut(&Backend),
@@ -299,6 +330,11 @@ where
         {
             self.stop(events, e);
         }
+    }
+
+    fn user_event(&mut self, events: &ActiveEventLoop, Done { id, answer }: Done) {
+        let changed = self.app.job_done(id, answer);
+        self.after(events, changed);
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -327,13 +363,7 @@ where
                     return;
                 };
                 let changed = self.send(event);
-                if self.app.finished() {
-                    events.exit();
-                    return;
-                }
-                if changed && let Some(window) = &self.window {
-                    window.request_redraw();
-                }
+                self.after(events, changed);
             }
         }
     }
@@ -353,7 +383,9 @@ pub fn run(
     app: &mut impl App,
     ready: impl FnMut(&Backend),
 ) -> Result<Summary, PlatformError> {
-    let events = EventLoop::new().map_err(window_error)?;
+    let events = EventLoop::<Done>::with_user_event()
+        .build()
+        .map_err(window_error)?;
     // Sleep until something happens: no continuous drawing.
     events.set_control_flow(ControlFlow::Wait);
     let mut runner = Runner {
@@ -366,10 +398,13 @@ pub fn run(
         text_cursor: None,
         clipboard: None,
         screen: None,
+        jobs: Jobs::new(events.create_proxy()),
         frames: 0,
         failure: None,
     };
-    events.run_app(&mut runner).map_err(window_error)?;
+    let ended = events.run_app(&mut runner).map_err(window_error);
+    runner.jobs.finish();
+    ended?;
     match runner.failure {
         Some(e) => Err(e),
         None => Ok(Summary {

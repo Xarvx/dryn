@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, LayoutGlyph, Metrics, Shaping, SwashCache,
-    SwashContent, fontdb,
+    SwashContent, Wrap, fontdb,
 };
 use dryn_core::GlyphImage;
 
@@ -96,6 +96,20 @@ impl TextEngine {
     pub fn layout(&mut self, text: &str, size: f32, max_width: Option<f32>) -> TextLayout {
         self.shape(text, size, max_width)
             .map_or_else(TextLayout::default, |buffer| self.place(&buffer))
+    }
+
+    /// Width of the longest piece of `text` that has no place to break the line.
+    pub fn longest_word(&mut self, text: &str, size: f32) -> f32 {
+        let Some(mut buffer) = self.shape(text, size, None) else {
+            return 0.0;
+        };
+        buffer.set_wrap(Wrap::Word);
+        buffer.set_size(Some(0.0), None);
+        buffer.shape_until_scroll(&mut self.fonts, false);
+        buffer
+            .layout_runs()
+            .map(|run| run.line_w)
+            .fold(0.0, f32::max)
     }
 
     /// Height of a line of text at `size` pixels.

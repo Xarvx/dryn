@@ -103,6 +103,8 @@ pub struct Function {
     pub ret: Option<Type>,
     /// Error type after `fails`.
     pub fails: Option<Type>,
+    /// Declared with `async fn`.
+    pub is_async: bool,
     /// Body.
     pub body: Block,
 }
@@ -302,6 +304,10 @@ pub enum StmtKind {
     Continue,
     /// `emit event`: tells whoever uses the component.
     Emit(String),
+    /// `spawn call()`
+    Spawn(Expr),
+    /// `spawn:`
+    SpawnBlock(Block),
     /// `fail error`
     Fail(Expr),
     /// `try:` with `catch name:`
@@ -486,6 +492,8 @@ pub enum ExprKind {
     Not(Box<Expr>),
     /// `try expr`
     Try(Box<Expr>),
+    /// `await call()`
+    Await(Box<Expr>),
     /// `a op b`
     Binary(BinOp, Box<Expr>, Box<Expr>),
     /// `a..b`

@@ -5,13 +5,14 @@
 use std::io::Write;
 
 use dryn_core::Event;
-use dryn_platform::TextCursor;
+use dryn_platform::{Answer, Job, TextCursor};
 use dryn_render::DrawList;
 use dryn_ui::{
     Align, Edges, Element, Semantic, Ui, button, column, row, text, text_area, text_field,
 };
 use dryn_vm::{
-    Handler, Node, Program, Property, Report, RuntimeError, Session, Trigger, Value, Widget,
+    Handler, Native, Node, Program, Property, Report, Request, RuntimeError, Session, Trigger,
+    Value, Widget,
 };
 
 /// Largest size a program may ask for, so that a wrong number cannot break the layout.
@@ -27,8 +28,35 @@ struct State<'o> {
 impl State<'_> {
     fn update(&mut self, handler: &Handler, value: Option<Value>) -> Result<(), RuntimeError> {
         self.session.fire(handler, value)?;
+        self.show()
+    }
+
+    fn resume(&mut self, task: u64, answer: Answer) -> Result<(), RuntimeError> {
+        let value = answer.map(|text| match text {
+            Some(text) => Value::Text(text.as_str().into()),
+            None => Value::Unit,
+        });
+        self.session.resume(task, value)?;
+        self.show()
+    }
+
+    fn show(&mut self) -> Result<(), RuntimeError> {
         self.nodes = self.session.view()?;
         self.session.settle()
+    }
+}
+
+/// What the system has to do for a task.
+fn job(request: &Request) -> Job {
+    let text = |i: usize| request.args.get(i).map_or("", words).to_owned();
+    match request.call {
+        Native::PickOpen => Job::PickOpen,
+        Native::PickSave => Job::PickSave,
+        Native::ReadText => Job::ReadText(text(0)),
+        Native::WriteText => Job::WriteText {
+            path: text(0),
+            text: text(1),
+        },
     }
 }
 
@@ -205,6 +233,24 @@ impl dryn_platform::App for ProgramApp<'_> {
 
     fn take_copied(&mut self) -> Option<String> {
         self.ui.take_copied()
+    }
+
+    fn take_jobs(&mut self) -> Vec<(u64, Job)> {
+        // Asking for the state to change it makes the next event lay the widgets out again.
+        if !self.ui.state().session.has_requests() {
+            return Vec::new();
+        }
+        let requests = self.ui.state_mut().session.take_requests();
+        requests.iter().map(|r| (r.task, job(r))).collect()
+    }
+
+    fn job_done(&mut self, id: u64, answer: Answer) -> bool {
+        let state = self.ui.state_mut();
+        // After an error the state may be half changed, so nothing else runs.
+        if state.error.is_none() {
+            state.error = state.resume(id, answer).err();
+        }
+        true
     }
 
     fn finished(&self) -> bool {

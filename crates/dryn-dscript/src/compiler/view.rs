@@ -242,7 +242,7 @@ impl<'a> Tables<'a> {
                 return error(
                     *pos,
                     "E0406",
-                    "a view cannot call a function that changes the state or emits an event",
+                    "a view cannot call a function that changes the state, emits an event or starts a task",
                     Some("call it from an event, such as `on click:`"),
                 );
             }
@@ -530,35 +530,8 @@ impl<'a> Tables<'a> {
         gives: Option<(Option<&str>, Ty)>,
         body: &'a Block,
     ) -> Res<(u32, Reg, u32)> {
-        let mut captured: Vec<(String, Local)> = Vec::new();
-        for (name, local) in b.scopes.iter().rev().flatten() {
-            if !captured.iter().any(|(n, _)| n == name) {
-                captured.push((name.clone(), local.clone()));
-            }
-        }
-        captured.sort_by_key(|(_, local)| local.reg);
-        let argc = count(captured.len() + 1);
-        let first = Self::register(b, pos, argc)?;
-        b.emit(Instr::Move { dst: first, src: 0 });
-        for (dst, (_, local)) in (first + 1..).zip(&captured) {
-            let src = local.reg;
-            b.emit(Instr::Move { dst, src });
-        }
-
-        let mut inner = Body::new(Ty::Unit);
-        inner.line = pos.line;
-        inner.component = true;
-        inner.self_type = b.self_type;
+        let (first, argc, mut inner) = Self::capture(b, pos)?;
         inner.self_mutable = true;
-        Self::register(&mut inner, pos, argc)?;
-        for (reg, (name, local)) in (1..).zip(captured) {
-            let local = Local {
-                reg,
-                mutable: false,
-                ..local
-            };
-            inner.scopes[0].insert(name, local);
-        }
         inner.scopes.push(std::collections::HashMap::new());
         let mut params = argc;
         if let Some((name, ty)) = gives {
@@ -576,17 +549,115 @@ impl<'a> Tables<'a> {
         for stmt in body {
             self.statement(&mut inner, stmt)?;
         }
-        inner.emit(Instr::Return { src: None });
+        let func = self.add_inline(inner, params, &format!("on {event}"));
+        Ok((func, first, argc))
+    }
+
+    /// `spawn`: a function of its own that runs as a task, once what is running ends. It gets a
+    /// copy of the variables around it.
+    pub(super) fn spawn(&mut self, b: &mut Body, pos: Pos, task: Task<'a>) -> Res<()> {
+        let (first, argc, mut inner) = Self::capture(b, pos)?;
+        inner.self_mutable = b.component
+            || b.self_mutable
+                && b.self_type
+                    .is_some_and(|id| self.records[id].class.is_some());
+        inner.is_async = true;
+        inner.scopes.push(std::collections::HashMap::new());
+        match task {
+            Task::Block(body) => {
+                for stmt in body {
+                    self.statement(&mut inner, stmt)?;
+                }
+            }
+            Task::Call(e) => {
+                let ExprKind::Call(callee, given) = &e.kind else {
+                    return error(
+                        e.pos,
+                        "E0501",
+                        "`spawn` goes before a call",
+                        Some("write `spawn call()`, or a block after `spawn:`"),
+                    );
+                };
+                inner.awaited = true;
+                let (_, _, pending) = self.call(&mut inner, e.pos, callee, given, true)?;
+                if pending.is_some() {
+                    return error(
+                        e.pos,
+                        "E0226",
+                        "this task can fail and nothing handles it",
+                        Some("handle the error in the function, or in a `spawn:` block"),
+                    );
+                }
+            }
+        }
+        let func = self.add_inline(inner, argc, "spawn");
+        // A view only describes: it cannot start anything.
+        b.writes = true;
+        b.emit(Instr::Spawn {
+            func,
+            args: first,
+            argc,
+        });
+        Ok(())
+    }
+
+    /// Copies `self`, if there is one, and the variables around here to consecutive registers.
+    /// Returns the first, how many, and the function that receives them.
+    fn capture(b: &mut Body, pos: Pos) -> Res<(Reg, u32, Body)> {
+        let mut captured: Vec<(String, Local)> = Vec::new();
+        for (name, local) in b.scopes.iter().rev().flatten() {
+            if !captured.iter().any(|(n, _)| n == name) {
+                captured.push((name.clone(), local.clone()));
+            }
+        }
+        captured.sort_by_key(|(_, local)| local.reg);
+        let own = u32::from(b.self_type.is_some());
+        let argc = count(captured.len()) + own;
+        let first = Self::register(b, pos, argc)?;
+        if own == 1 {
+            b.emit(Instr::Move { dst: first, src: 0 });
+        }
+        for (dst, (_, local)) in (first + own..).zip(&captured) {
+            let src = local.reg;
+            b.emit(Instr::Move { dst, src });
+        }
+
+        let mut inner = Body::new(Ty::Unit);
+        inner.line = pos.line;
+        inner.component = b.component;
+        inner.self_type = b.self_type;
+        inner.inline = true;
+        Self::register(&mut inner, pos, argc)?;
+        for (reg, (name, local)) in (own..).zip(captured) {
+            let local = Local {
+                reg,
+                mutable: false,
+                ..local
+            };
+            inner.scopes[0].insert(name, local);
+        }
+        Ok((first, argc, inner))
+    }
+
+    /// Ends a function that has no name in the program. Returns its index.
+    fn add_inline(&mut self, mut body: Body, params: u32, name: &str) -> u32 {
+        body.emit(Instr::Return { src: None });
         let header = Header {
             params,
             public: false,
-            method_of: b.self_type.map(count),
+            method_of: body.self_type.map(count),
             drops: false,
+            is_async: body.is_async,
         };
         let func = count(self.first_handler + self.handlers.len());
-        let name = format!("on {event}");
-        self.handlers
-            .push(inner.finish(&name, self.current, header));
-        Ok((func, first, argc))
+        self.handlers.push(body.finish(name, self.current, header));
+        func
     }
+}
+
+/// What a `spawn` runs.
+#[derive(Clone, Copy)]
+pub(super) enum Task<'a> {
+    Call(&'a Expr),
+    Block(&'a Block),
 }

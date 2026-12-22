@@ -309,6 +309,26 @@ pub enum Instr {
         /// Position among the events of the component.
         event: u32,
     },
+    /// Starts a task: a function that runs on its own once what is running ends.
+    Spawn {
+        /// Function index.
+        func: u32,
+        /// First register of its arguments, which are copied.
+        args: Reg,
+        /// Number of arguments.
+        argc: u32,
+    },
+    /// Stops the task until the host has done something.
+    Native {
+        /// What to do.
+        call: Native,
+        /// Where the result goes.
+        dst: Reg,
+        /// First register of its arguments. [`Native::params`] says how many.
+        args: Reg,
+        /// Where to go if it fails. The register gets a text that says why.
+        on_error: Option<OnError>,
+    },
     /// Writes one line to the output.
     Print {
         /// Value.
@@ -329,6 +349,49 @@ pub struct Listener {
     pub args: Reg,
     /// Number of arguments.
     pub argc: u32,
+}
+
+/// What a program can ask the host to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Native {
+    /// Asks the user for a file to open. Gives its path, or `none`.
+    PickOpen,
+    /// Asks the user where to save a file. Gives its path, or `none`.
+    PickSave,
+    /// Reads the text file at a path.
+    ReadText,
+    /// Writes a text file: its path and its text.
+    WriteText,
+}
+
+impl Native {
+    /// The one that a function of the module `files` stands for.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "pick_open" => Some(Self::PickOpen),
+            "pick_save" => Some(Self::PickSave),
+            "read_text" => Some(Self::ReadText),
+            "write_text" => Some(Self::WriteText),
+            _ => None,
+        }
+    }
+
+    /// How many arguments it takes.
+    #[must_use]
+    pub fn params(self) -> u32 {
+        match self {
+            Self::PickOpen | Self::PickSave => 0,
+            Self::ReadText => 1,
+            Self::WriteText => 2,
+        }
+    }
+
+    /// Whether it can fail.
+    #[must_use]
+    pub fn fails(self) -> bool {
+        matches!(self, Self::ReadText | Self::WriteText)
+    }
 }
 
 /// The engine widgets.
@@ -399,6 +462,7 @@ impl Trigger {
 
 /// A compiled function.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // They are independent facts, not a state machine.
 pub struct Function {
     /// Name, for error messages.
     pub name: String,
@@ -412,6 +476,8 @@ pub struct Function {
     pub method_of: Option<u32>,
     /// Whether it is a `drop` block, which no instruction may call.
     pub drops: bool,
+    /// Whether it can wait. Only a task can call it.
+    pub is_async: bool,
     /// Index into [`Program::files`].
     pub file: u32,
     /// Registers a frame needs; parameters come first.
