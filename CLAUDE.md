@@ -555,7 +555,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] The GPU draws by default; memory goal of 150 MB (record 0018).
 - [x] A component tells its parent with `event` and `emit` (record 0019).
 - [x] `label` and `placeholder` of a text field (record 0020).
-- [ ] Tasks and the module `files` before M7 (record 0021, proposal).
+- [x] Tasks and the module `files` before M7 (record 0021).
 - [ ] How an event of a component carries a value.
 - [ ] Name of the project setting that chooses the CPU.
 - [ ] Real IME and mobile keyboard support (high risk).

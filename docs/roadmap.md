@@ -146,7 +146,7 @@ Output:
 - Image tests with the CPU backend.
 - Memory and startup measurement compared with the goals in `render-spec.md`.
 
-Order change (record 0021, proposal): `async`, `await`, `spawn` and opening and saving text files come from M7, because the Notepad needs them.
+Order change (record 0021): `async`, `await`, `spawn` and opening and saving text files come from M7, because the Notepad needs them.
 
 ### M4 — Desktop packaging **[L]**
 

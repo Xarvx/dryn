@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 546d1cdf66dbdabf -->
+<!-- source: docs/reports/m3-progress.md | hash: f2eb70028eef0031 -->
 
 # Avance de M3
 
@@ -13,7 +13,7 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - DScript: `component`, `prop`, `event` y `emit` (registro 0019), `state`, componentes dentro de otros, funciones del componente, `view`, `if` y `for` en la vista, `on click` y `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Propiedades: `fill`, `value`, `label` y `placeholder` (registro 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: ejecuta un componente compilado en una ventana. `dryn run` lo usa cuando hay un componente. En un proyecto lee `entry` y `name` de `dryn.toml`.
 - Edición de texto, de una o varias líneas: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo (también con la rueda), y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
-- Tareas (registro 0021, propuesta): `async fn`, `await`, `spawn`, y el módulo `files` con los diálogos del sistema. La ventana sigue mientras una tarea espera.
+- Tareas (registro 0021): `async fn`, `await`, `spawn`, y el módulo `files` con los diálogos del sistema. La ventana sigue mientras una tarea espera.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 

@@ -1,10 +1,10 @@
-<!-- source: docs/decisions/0021-tasks-and-files.md | hash: a9665a16559bbdca -->
+<!-- source: docs/decisions/0021-tasks-and-files.md | hash: 04e5781479c2a338 -->
 
 # 0021 — Tareas y el módulo `files`
 
-- Estado: **Propuesta**
+- Estado: **Aceptada**
 - Fecha: 2026-12-22
-- Propuesto por: agente de desarrollo. Xarvox aprobó empezar esta parte antes de M7 y que la ventana no se congele mientras lee o guarda. Los detalles de abajo esperan aprobación.
+- Decidido por: Xarvox (dueño del proyecto), a propuesta del agente de desarrollo
 
 ## Contexto
 

@@ -1,8 +1,8 @@
 # 0021 — Tasks and the module `files`
 
-- Status: **Proposal**
+- Status: **Accepted**
 - Date: 2026-12-22
-- Proposed by: development agent. Xarvox approved starting this part before M7 and that the window must not freeze while it reads or saves. The details below wait for approval.
+- Decided by: Xarvox (project owner), on a proposal of the development agent
 
 ## Context
 

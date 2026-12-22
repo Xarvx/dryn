@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: 6ca3f9ad1d577465 -->
+<!-- source: docs/dscript-spec.md | hash: fd999709bee0ad35 -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -414,8 +414,8 @@ fn on_press():
 - `spawn llamada()` es la forma corta de una sola llamada.
 - `spawn` devuelve un `Task[T]`. Puedes esperarlo con `await` o cancelarlo con `.cancel()`.
 - Las tareas se cancelan si su componente se destruye.
-- **[Propuesta]** (registro 0021) Una tarea empieza cuando termina el evento que la lanzó. Recibe una copia de las variables que la rodean, y trata sus errores dentro.
-- **[Propuesta]** (registro 0021) `files.pick_open()`, `files.pick_save()`, `files.read_text(path)` y `files.write_text(path, text)` necesitan `await`. Las dos últimas fallan con `files.FileError`, que tiene un `message`.
+- **[Decidido]** (registro 0021) Una tarea empieza cuando termina el evento que la lanzó. Recibe una copia de las variables que la rodean, y trata sus errores dentro.
+- **[Decidido]** (registro 0021) `files.pick_open()`, `files.pick_save()`, `files.read_text(path)` y `files.write_text(path, text)` necesitan `await`. Las dos últimas fallan con `files.FileError`, que tiene un `message`.
 - Para trabajo pesado de CPU, usa `offload` (sección 12).
 
 ## 12. Concurrencia: hilos y `shared` **[Decidido]**

@@ -412,8 +412,8 @@ fn on_press():
 - `spawn call()` is the short form for a single call.
 - `spawn` returns a `Task[T]`. You can wait for it with `await` or cancel it with `.cancel()`.
 - Tasks are cancelled if their component is destroyed.
-- **[Proposal]** (record 0021) A task starts when the event that launched it ends. It gets a copy of the variables around it, and handles its errors inside.
-- **[Proposal]** (record 0021) `files.pick_open()`, `files.pick_save()`, `files.read_text(path)` and `files.write_text(path, text)` need `await`. The last two fail with `files.FileError`, which has a `message`.
+- **[Decided]** (record 0021) A task starts when the event that launched it ends. It gets a copy of the variables around it, and handles its errors inside.
+- **[Decided]** (record 0021) `files.pick_open()`, `files.pick_save()`, `files.read_text(path)` and `files.write_text(path, text)` need `await`. The last two fail with `files.FileError`, which has a `message`.
 - For heavy CPU work, use `offload` (section 12).
 
 ## 12. Concurrency: threads and `shared` **[Decided]**

@@ -11,7 +11,7 @@ Date: 2026-12-22. Status: **in progress.**
 - DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `TextArea`, `Row`, `Column`. Properties: `fill`, `value`, `label` and `placeholder` (record 0020), `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
 - Text editing, of one line or several: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text (also with the wheel), and text being composed by an input method, with the part being converted underlined thicker.
-- Tasks (record 0021, proposal): `async fn`, `await`, `spawn`, and the module `files` with the dialogs of the system. The window goes on while a task waits.
+- Tasks (record 0021): `async fn`, `await`, `spawn`, and the module `files` with the dialogs of the system. The window goes on while a task waits.
 - `dryn-render`: clipping to a rectangle, on both backends.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
