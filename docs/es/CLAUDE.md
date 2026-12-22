@@ -226,7 +226,7 @@ Resumen:
 - **[Decidido]** El diseño usa propiedades lógicas (`start`, `end`) y se refleja en idiomas de derecha a izquierda.
 - **[Decidido]** Las animaciones se interpolan en el motor, sin VM por fotograma.
 - **[Decidido]** Accesibilidad desde el diseño: cada widget declara su semántica.
-- **[Decidido]** GPU de bajo consumo por defecto y Direct3D 12 en Windows (registro 0009).
+- **[Decidido]** GPU de bajo consumo por defecto y Direct3D 12 en Windows (registros 0009 y 0018).
 - **[Riesgo]** Texto, IME y teclado móvil. Haz los prototipos P1 a P6 antes de construir encima.
 - Los nombres de crates son candidatos. Compáralos antes de elegir.
 
@@ -534,6 +534,8 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] El largo de una lista es `len()` (registro 0012).
 - [x] Un tipo de un campo puede omitir su nombre (registro 0013).
 - [x] Las fugas por ciclos se avisan al ejecutar (registro 0014).
+- [x] Operaciones de `Map`: `m[clave]` es `V?`, `remove`, `len`, claves en orden (registro 0015).
+- [x] M2 (lenguaje mínimo) está cerrado (registro 0016).
 - [ ] Análisis de ciclos al compilar.
 - [x] Ejecución de DScript: bytecode y VM propia.
 - [x] Tipado: estático con inferencia.
@@ -550,7 +552,9 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [ ] CI de plantillas.
 - [x] Arquitectura de render, diseño y animación (borrador en `docs/render-spec.md`).
 - [x] Accesibilidad desde el diseño (puente candidato: AccessKit).
-- [ ] Bibliotecas finales de dibujo, texto y ventanas (decidir tras los prototipos).
+- [x] Bibliotecas de dibujo, texto y ventanas para escritorio (registro 0017).
+- [x] La GPU dibuja por defecto; meta de memoria de 150 MB (registro 0018).
+- [ ] Nombre del ajuste de proyecto que elige la CPU.
 - [ ] Soporte real de IME y teclado móvil (riesgo alto).
 - [x] Diseño de multimedia y servicios (borrador en `docs/services-spec.md`).
 - [ ] Bibliotecas finales de vídeo, cámara y textura externa (decidir tras los prototipos M-1 a M-6).
