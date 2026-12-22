@@ -1,8 +1,8 @@
-<!-- source: docs/reports/m2-progress.md | hash: 74371ca1fc0b699e -->
+<!-- source: docs/reports/m2-progress.md | hash: e53992d02dba8881 -->
 
 # Avance de M2
 
-Fecha: 2026-12-22. Estado: **listo para cerrar.**
+Fecha: 2026-12-22. Estado: **cerrado** (registro 0016).
 
 ## Hecho
 
@@ -20,7 +20,7 @@ El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no libe
 
 `dryn run examples/library` es la demo: una biblioteca pequeña en tres archivos. Una prueba comprueba su salida.
 
-Todo lo que `docs/roadmap.md` pide para M2 está hecho, con el hueco del verificador descrito más abajo. Cerrar el hito lo decide el dueño del proyecto.
+Todo lo que `docs/roadmap.md` pide para M2 está hecho, con el hueco del verificador descrito más abajo. El dueño del proyecto cerró el hito (registro 0016).
 
 ## Texto y árbol
 

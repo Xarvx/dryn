@@ -122,6 +122,8 @@ Output:
 
 Order change (record 0010): M2 started while M1 stays open for the prototypes that need hardware.
 
+M2 is closed (record 0016).
+
 ### M3 — Minimal desktop UI **[XL]**
 
 Tasks:

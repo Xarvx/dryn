@@ -1,4 +1,4 @@
-<!-- source: docs/roadmap.md | hash: 1042199ce557a977 -->
+<!-- source: docs/roadmap.md | hash: 7be9ff1fd2947c8f -->
 
 # Hoja de ruta de Dryn (borrador 0.2)
 
@@ -123,6 +123,8 @@ Salida:
 - Demo: un programa de consola de unas 100 líneas.
 
 Cambio de orden (registro 0010): M2 empezó mientras M1 sigue abierto por los prototipos que necesitan equipo.
+
+M2 está cerrado (registro 0016).
 
 ### M3 — UI mínima en escritorio **[XL]**
 

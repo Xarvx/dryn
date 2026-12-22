@@ -1,6 +1,6 @@
 # M2 progress
 
-Date: 2026-12-22. Status: **ready to close.**
+Date: 2026-12-22. Status: **closed** (record 0016).
 
 ## Done
 
@@ -18,7 +18,7 @@ Compile-time cycle analysis (`dryn run` only warns about objects never freed), m
 
 `dryn run examples/library` is the demo: a small library in three files. Its output is checked by a test.
 
-Everything `docs/roadmap.md` lists for M2 is in place, with the gap in the verifier described below. Closing the milestone is the project owner's call.
+Everything `docs/roadmap.md` lists for M2 is in place, with the gap in the verifier described below. The project owner closed the milestone (record 0016).
 
 ## Text and tree
 
