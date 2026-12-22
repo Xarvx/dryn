@@ -1,3 +1,7 @@
 // SPDX-License-Identifier: Zlib
 
-//! Windows, input and system access (per platform).
+//! Everything that depends on the operating system: windows and input.
+
+mod window;
+
+pub use window::{Backend, Options, PlatformError, Summary, run};

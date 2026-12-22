@@ -8,5 +8,11 @@ rust-version.workspace = true
 authors.workspace = true
 publish = false
 
+[dependencies]
+dryn-render = { path = "../dryn-render", version = "0.0.0" }
+softbuffer = "0.4"
+thiserror = "2.0"
+winit = "0.30"
+
 [lints]
 workspace = true
