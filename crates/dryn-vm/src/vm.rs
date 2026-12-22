@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::io::Write;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::value::Dead;
 use crate::{BinOp, Function, Instr, Items, Object, OnError, Program, Reg, Step, Value};
@@ -35,6 +35,77 @@ impl fmt::Display for RuntimeError {
 }
 
 impl std::error::Error for RuntimeError {}
+
+/// Objects of one `ref type` that were never freed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leak {
+    /// Name of the type.
+    pub class: String,
+    /// How many objects.
+    pub count: usize,
+    /// Line that created the first of them.
+    pub line: u32,
+}
+
+/// What a program that finished left behind.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Report {
+    /// Objects still alive at the end: they hold each other. One entry per type.
+    pub leaks: Vec<Leak>,
+}
+
+/// Every object created, without keeping it alive, so the survivors can be found.
+#[derive(Default)]
+struct Objects {
+    created: Vec<(Weak<Object>, u32)>,
+    /// Size at which dead entries are thrown away.
+    limit: usize,
+}
+
+impl Objects {
+    fn add(&mut self, object: &Rc<Object>, line: u32) {
+        if self.created.len() >= self.limit {
+            self.created.retain(|(o, _)| o.strong_count() > 0);
+            self.limit = (self.created.len() * 2).max(64);
+        }
+        self.created.push((Rc::downgrade(object), line));
+    }
+
+    /// Reports the survivors and breaks their cycles, so the host gets the memory back.
+    fn collect(&mut self, program: &Program, dead: &Dead) -> Report {
+        let alive: Vec<(Rc<Object>, u32)> = self
+            .created
+            .drain(..)
+            .filter_map(|(o, line)| Some((o.upgrade()?, line)))
+            .collect();
+        let mut report = Report::default();
+        for (class, info) in program.classes.iter().enumerate() {
+            let mut of_class = alive.iter().filter(|(o, _)| o.class as usize == class);
+            if let Some(&(_, line)) = of_class.next() {
+                report.leaks.push(Leak {
+                    class: info.name.clone(),
+                    count: 1 + of_class.count(),
+                    line,
+                });
+            }
+        }
+        for (object, _) in &alive {
+            if let Ok(mut fields) = object.fields.try_borrow_mut() {
+                let taken = std::mem::take(&mut *fields);
+                drop(fields);
+                drop(taken);
+            }
+        }
+        drop(alive);
+        // Breaking the cycles queues `drop` blocks, which must not run now.
+        loop {
+            let queued = std::mem::take(&mut *dead.borrow_mut());
+            if queued.is_empty() {
+                return report;
+            }
+        }
+    }
+}
 
 type Failure = (&'static str, String);
 
@@ -81,13 +152,14 @@ impl Frame {
     }
 }
 
-/// Runs the top-level function of `program`, writing `print` lines to `out`.
+/// Runs the top-level function of `program`, writing `print` lines to `out`. The report lists
+/// objects that were never freed.
 ///
 /// # Errors
 ///
 /// Returns a [`RuntimeError`] for an arithmetic failure, an index out of range, too deep
 /// recursion, a failed write or malformed bytecode.
-pub fn run(program: &Program, out: &mut dyn Write) -> Result<(), RuntimeError> {
+pub fn run(program: &Program, out: &mut dyn Write) -> Result<Report, RuntimeError> {
     let main = program.functions.first().ok_or_else(|| RuntimeError {
         code: BAD,
         line: 0,
@@ -95,17 +167,20 @@ pub fn run(program: &Program, out: &mut dyn Write) -> Result<(), RuntimeError> {
     })?;
     let dead: Dead = Rc::default();
     let mut frames = vec![new_frame(main, 0, 0)];
-    let result = execute(program, &mut frames, &dead, out);
+    let mut objects = Objects::default();
+    let result = execute(program, &mut frames, &dead, &mut objects, out);
     // A program stopped by an error runs no more `drop` blocks.
     drop(frames);
     dead.borrow_mut().clear();
-    result
+    let report = objects.collect(program, &dead);
+    result.map(|()| report)
 }
 
 fn execute(
     program: &Program,
     frames: &mut Vec<Frame>,
     dead: &Dead,
+    objects: &mut Objects,
     out: &mut dyn Write,
 ) -> Result<(), RuntimeError> {
     loop {
@@ -127,7 +202,7 @@ fn execute(
             .and_then(|f| f.lines.get(frame.pc))
             .copied()
             .unwrap_or(0);
-        step(program, frames, dead, out).map_err(|(code, message)| RuntimeError {
+        step(program, frames, dead, objects, out).map_err(|(code, message)| RuntimeError {
             code,
             line,
             message,
@@ -177,6 +252,7 @@ fn step(
     program: &Program,
     frames: &mut Vec<Frame>,
     dead: &Dead,
+    objects: &mut Objects,
     out: &mut dyn Write,
 ) -> Result<(), Failure> {
     let depth = frames.len();
@@ -288,7 +364,10 @@ fn step(
                 fields: RefCell::new(frame.range(*start, *count)?.to_vec()),
                 dead: has_drop.then(|| dead.clone()),
             };
-            frame.set(*dst, Value::Object(Rc::new(object)))?;
+            let object = Rc::new(object);
+            let line = function.lines.get(frame.pc - 1).copied().unwrap_or(0);
+            objects.add(&object, line);
+            frame.set(*dst, Value::Object(object))?;
         }
         Instr::Downgrade { dst, src } => {
             let v = match frame.get(*src)? {

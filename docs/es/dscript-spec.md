@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: def7fea163c9f1ef -->
+<!-- source: docs/dscript-spec.md | hash: 3744079d6efa9c0a -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -359,6 +359,8 @@ ref type Node:
 - Para compartir entre hilos, usa `shared type`. Ver sección 12.
 - El conteo es **no atómico** dentro de un hilo. Es rápido.
 - El conteo es **atómico** solo en objetos `shared` y en datos que cruzan hilos.
+
+- `dryn run` avisa de los objetos que nunca se liberaron (`W0001`). **[Decidido]** (registro 0014)
 
 **[Abierto]** Reglas exactas del análisis de ciclos.
 

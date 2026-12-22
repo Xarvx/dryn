@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: f22ed707e91c261d -->
+<!-- source: CLAUDE.md | hash: 86ffc4d4fbc8d1df -->
 
 # Dryn
 
@@ -533,6 +533,8 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] `not`, `print` y VM de registros (registro 0011).
 - [x] El largo de una lista es `len()` (registro 0012).
 - [x] Un tipo de un campo puede omitir su nombre (registro 0013).
+- [x] Las fugas por ciclos se avisan al ejecutar (registro 0014).
+- [ ] Análisis de ciclos al compilar.
 - [x] Ejecución de DScript: bytecode y VM propia.
 - [x] Tipado: estático con inferencia.
 - [x] Runtime asíncrono y cliente HTTP: `tokio` y `reqwest`.

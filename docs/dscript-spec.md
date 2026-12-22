@@ -358,6 +358,8 @@ ref type Node:
 - Counting is **non-atomic** inside a thread. It is fast.
 - Counting is **atomic** only on `shared` objects and on data that crosses threads.
 
+- `dryn run` warns about objects that were never freed (`W0001`). **[Decided]** (record 0014)
+
 **[Open]** Exact rules of the cycle analysis.
 
 ## 10. Errors

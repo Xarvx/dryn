@@ -281,6 +281,7 @@ pub fn compile(module: &Module) -> Res<Program> {
     })
 }
 
+#[allow(clippy::too_many_lines)] // Names, then variants, then fields: one pass each.
 /// First pass: names of types and cases, then field types.
 fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
     let mut seen = HashSet::new();
@@ -289,7 +290,10 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
             StmtKind::Type { name, by_ref, .. } => {
                 let class = by_ref.then(|| count(t.classes.len()));
                 if *by_ref {
-                    t.classes.push(Class::default());
+                    t.classes.push(Class {
+                        name: name.clone(),
+                        drop: None,
+                    });
                 }
                 t.record_ids.insert(name, t.records.len());
                 t.records.push(RecordInfo {

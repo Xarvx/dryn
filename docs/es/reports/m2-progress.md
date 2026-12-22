@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 903193b7c8379802 -->
+<!-- source: docs/reports/m2-progress.md | hash: 5616f8ff17e0b1ec -->
 
 # Avance de M2
 
@@ -8,13 +8,13 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 114 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 115 pruebas.
 
 `dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
 ## Sin hacer
 
-La detección de ciclos (los objetos que se sujetan entre sí no se liberan), métodos sin `self`, `Map`, métodos, funciones anónimas, `import`, el verificador de bytecode, `dryn new` y `dryn fmt`. Al usar uno, el error dice que aún no está disponible.
+El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, métodos, funciones anónimas, `import`, el verificador de bytecode, `dryn new` y `dryn fmt`. Al usar uno, el error dice que aún no está disponible.
 
 ## Límites de esta versión
 

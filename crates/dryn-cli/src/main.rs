@@ -48,15 +48,33 @@ fn check(paths: &[String]) -> ExitCode {
     }
 }
 
+fn warn_leaks(path: &str, report: &dryn_vm::Report) {
+    for leak in &report.leaks {
+        let dryn_vm::Leak { class, count, line } = leak;
+        let what = if *count == 1 {
+            "object was"
+        } else {
+            "objects were"
+        };
+        eprintln!(
+            "{path}: warning[W0001] line {line}: {count} `{class}` {what} never freed\n  \
+             help: they hold each other in a cycle; make one of those references `weak`"
+        );
+    }
+}
+
 fn run(path: &str) -> ExitCode {
     let result = build(path).and_then(|program| {
         let mut out = std::io::stdout().lock();
         let result = dryn_vm::run(&program, &mut out).map_err(|e| e.to_string());
         let flushed = out.flush().map_err(|e| e.to_string());
-        result.and(flushed)
+        flushed.and(result)
     });
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(report) => {
+            warn_leaks(path, &report);
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("{path}: {e}");
             ExitCode::FAILURE

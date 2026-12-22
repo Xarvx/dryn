@@ -394,3 +394,29 @@ fn a_failing_method_on_an_object_keeps_its_changes() {
         "no 1",
     );
 }
+
+/// `(type, count)` of the objects a program never freed.
+fn leaks(src: &str) -> Vec<(String, usize)> {
+    let program = compile(&parse(src).unwrap()).unwrap();
+    let report = dryn_vm::run(&program, &mut Vec::new()).unwrap();
+    report
+        .leaks
+        .into_iter()
+        .map(|l| (l.class, l.count))
+        .collect()
+}
+
+#[test]
+fn cycles_are_reported() {
+    let n = "ref type N:\n    pub next: N? = none\n    pub back: weak N? = none\n    drop:\n        print(\"never\")\n";
+    let pair =
+        format!("{n}for i in 0..200:\n    let a = N()\n    let b = N(next = a)\n    a.next = b\n");
+    assert_eq!(leaks(&pair), [("N".to_owned(), 400)]);
+    assert_eq!(
+        leaks(&format!("{n}let a = N()\na.next = a\n")),
+        [("N".to_owned(), 1)]
+    );
+    // No false alarms: released objects and `weak` cycles.
+    let quiet = "ref type M:\n    pub next: M? = none\n    pub back: weak M? = none\nfor i in 0..200:\n    let a = M()\n    let b = M(next = a)\n    a.back = b\n";
+    assert_eq!(leaks(quiet), []);
+}

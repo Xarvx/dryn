@@ -265,6 +265,8 @@ pub struct Function {
 /// A `ref type`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Class {
+    /// Name, for reports.
+    pub name: String,
     /// Function that runs when an object is released; it receives `self` in register 0.
     pub drop: Option<u32>,
 }

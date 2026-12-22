@@ -11,4 +11,4 @@ mod vm;
 
 pub use bytecode::{BinOp, Class, Function, Instr, OnError, Program, Reg, Step};
 pub use value::{Items, Object, Value};
-pub use vm::{MAX_CALL_DEPTH, RuntimeError, run};
+pub use vm::{Leak, MAX_CALL_DEPTH, Report, RuntimeError, run};
