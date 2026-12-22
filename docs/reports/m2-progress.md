@@ -6,13 +6,19 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 125 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 129 tests pass.
 
 `dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` and `ref type` with methods, `weak` fields, `drop`, optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
 
 ## Not done
 
-Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, anonymous functions, the standard library (`ui`, `files`, ...) and the bytecode verifier. Using one gives an error that says it is not supported.
+Compile-time cycle analysis (`dryn run` only warns about objects never freed), methods without `self`, `Map`, anonymous functions, the standard library (`ui`, `files`, ...) and type checks in the bytecode verifier. Using one gives an error that says it is not supported.
+
+## Bytecode verifier
+
+Programs are verified before they run: registers, jumps and tables, calls to private functions and methods, and creating an object with private fields from another file.
+
+**Missing:** register types, so access to private **fields** (and creating private value types) is not verified. The bytecode needs type information for that; it fits with defining the `.dpk` format (M4), the first time bytecode is loaded from disk.
 
 ## Limits of this version
 

@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: Zlib
+
+//! Checks a program before it runs.
+//!
+//! It rejects bytecode that points outside its tables, and calls that skip the visibility rules
+//! of the language (section 8 of `docs/dscript-spec.md`). It does **not** yet check the types of
+//! registers, so access to private *fields* is not verified: that needs type information in the
+//! bytecode.
+
+use std::fmt;
+
+use crate::{Function, Instr, Program, Reg, Step, Value};
+
+/// Most registers one function may ask for.
+const MAX_REGISTERS: u32 = 4096;
+
+/// Why a program was rejected.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyError {
+    /// Function index.
+    pub function: usize,
+    /// Instruction index.
+    pub instruction: usize,
+    /// What is wrong.
+    pub reason: &'static str,
+}
+
+impl fmt::Display for VerifyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "function {}, instruction {}: {}",
+            self.function, self.instruction, self.reason
+        )
+    }
+}
+
+impl std::error::Error for VerifyError {}
+
+type Check = Result<(), &'static str>;
+
+fn ensure(ok: bool, reason: &'static str) -> Check {
+    if ok { Ok(()) } else { Err(reason) }
+}
+
+/// Verifies a whole program.
+///
+/// # Errors
+///
+/// Returns the first [`VerifyError`] found.
+pub fn verify(program: &Program) -> Result<(), VerifyError> {
+    let at = |function, instruction, reason| VerifyError {
+        function,
+        instruction,
+        reason,
+    };
+    tables(program).map_err(|reason| at(0, 0, reason))?;
+    for (index, function) in program.functions.iter().enumerate() {
+        shape(program, function).map_err(|reason| at(index, 0, reason))?;
+        for (i, instr) in function.code.iter().enumerate() {
+            instruction(program, function, instr).map_err(|reason| at(index, i, reason))?;
+        }
+    }
+    Ok(())
+}
+
+fn tables(program: &Program) -> Check {
+    let main = program.functions.first().ok_or("no functions")?;
+    ensure(main.params == 0 && !main.fails, "bad entry function")?;
+    ensure(
+        program.constants.iter().all(|c| {
+            matches!(
+                c,
+                Value::Unit
+                    | Value::Int(_)
+                    | Value::Float(_)
+                    | Value::Bool(_)
+                    | Value::Text(_)
+                    | Value::Case(_)
+            )
+        }),
+        "a constant cannot be a list or an object",
+    )?;
+    for class in &program.classes {
+        if let Some(drop) = class.drop {
+            let f = program
+                .functions
+                .get(drop as usize)
+                .ok_or("`drop` points nowhere")?;
+            ensure(
+                drop != 0 && f.drops && f.params == 1 && !f.fails,
+                "bad `drop` function",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn shape(program: &Program, f: &Function) -> Check {
+    ensure(f.registers <= MAX_REGISTERS, "too many registers")?;
+    ensure(f.params <= f.registers, "parameters do not fit")?;
+    ensure((f.file as usize) < program.files.len(), "unknown file")?;
+    ensure(f.lines.len() == f.code.len(), "lines do not match code")?;
+    // Execution must not run past the last instruction.
+    ensure(
+        matches!(
+            f.code.last(),
+            Some(
+                Instr::Return { .. }
+                    | Instr::Jump { .. }
+                    | Instr::Fail { .. }
+                    | Instr::Abort { .. }
+            )
+        ),
+        "code does not end",
+    )
+}
+
+/// Whether `from` may call `callee`.
+fn may_call(from: &Function, callee: &Function) -> bool {
+    !callee.drops
+        && (callee.public
+            || match callee.method_of {
+                Some(_) => from.method_of == callee.method_of,
+                None => from.file == callee.file,
+            })
+}
+
+// One `match` arm per instruction reads better than many small functions.
+#[allow(clippy::too_many_lines)]
+fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
+    let reg = |r: Reg| ensure(r < f.registers, "register out of range");
+    let span = |start: Reg, count: u32| {
+        ensure(
+            start
+                .checked_add(count)
+                .is_some_and(|end| end <= f.registers),
+            "registers out of range",
+        )
+    };
+    let jump = |to: usize| ensure(to < f.code.len(), "jump out of range");
+    let step = |s: &Step| match s {
+        Step::Field(_) => Ok(()),
+        Step::Index(r) => reg(*r),
+    };
+    let enum_id = |id: Option<u32>| {
+        ensure(
+            id.is_none_or(|i| (i as usize) < program.enums.len()),
+            "unknown enum",
+        )
+    };
+    // Every instruction is listed, so a new one cannot be added without deciding its checks.
+    match instr {
+        Instr::Const { dst, k } => {
+            reg(*dst)?;
+            ensure((*k as usize) < program.constants.len(), "unknown constant")
+        }
+        Instr::Move { dst, src }
+        | Instr::Neg { dst, src }
+        | Instr::Not { dst, src }
+        | Instr::Downgrade { dst, src } => {
+            reg(*dst)?;
+            reg(*src)
+        }
+        Instr::Clear { start, count } => span(*start, *count),
+        Instr::Bin { dst, a, b, .. } => {
+            reg(*dst)?;
+            reg(*a)?;
+            reg(*b)
+        }
+        Instr::Jump { to } => jump(*to),
+        Instr::JumpIfFalse { cond, to }
+        | Instr::JumpIfTrue { cond, to }
+        | Instr::JumpIfNone { cond, to } => {
+            reg(*cond)?;
+            jump(*to)
+        }
+        Instr::Call {
+            func,
+            dst,
+            args,
+            argc,
+            on_error,
+            keep_self,
+        } => {
+            reg(*dst)?;
+            span(*args, *argc)?;
+            let callee = program
+                .functions
+                .get(*func as usize)
+                .filter(|_| *func != 0)
+                .ok_or("unknown function")?;
+            ensure(callee.params == *argc, "wrong number of arguments")?;
+            ensure(may_call(f, callee), "call to a private function")?;
+            ensure(
+                on_error.is_some() == callee.fails,
+                "error handling does not match",
+            )?;
+            if let Some(handler) = on_error {
+                reg(handler.reg)?;
+                jump(handler.to)?;
+            }
+            ensure(
+                !*keep_self || (callee.method_of.is_some() && *argc > 0),
+                "not a method",
+            )
+        }
+        Instr::Fail { src } => {
+            ensure(f.fails, "this function cannot fail")?;
+            reg(*src)
+        }
+        Instr::Abort { message } => message.map_or(Ok(()), reg),
+        Instr::Return { src } => src.map_or(Ok(()), reg),
+        Instr::New {
+            dst,
+            start,
+            count,
+            class,
+        } => {
+            reg(*dst)?;
+            span(*start, *count)?;
+            let class = program
+                .classes
+                .get(*class as usize)
+                .ok_or("unknown class")?;
+            ensure(
+                !class.private_fields || class.file == f.file,
+                "creating a type with private fields from another file",
+            )
+        }
+        Instr::Pack {
+            dst, start, count, ..
+        } => {
+            reg(*dst)?;
+            span(*start, *count)
+        }
+        Instr::Concat {
+            dst,
+            start,
+            count,
+            enums,
+        } => {
+            reg(*dst)?;
+            span(*start, *count)?;
+            ensure(enums.len() == *count as usize, "parts do not match")?;
+            enums.iter().try_for_each(|e| enum_id(*e))
+        }
+        Instr::Get { dst, obj, step: s } => {
+            reg(*dst)?;
+            reg(*obj)?;
+            step(s)
+        }
+        Instr::Len { dst, list } => {
+            reg(*dst)?;
+            reg(*list)
+        }
+        Instr::AtEnd { dst, list, index } => {
+            reg(*dst)?;
+            reg(*list)?;
+            reg(*index)
+        }
+        Instr::Set { root, path, src } | Instr::Push { root, path, src } => {
+            reg(*root)?;
+            reg(*src)?;
+            path.iter().try_for_each(step)
+        }
+        Instr::Print { src, enum_id: id } => {
+            reg(*src)?;
+            enum_id(*id)
+        }
+    }
+}

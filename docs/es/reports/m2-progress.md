@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 69bf9864ad26611a -->
+<!-- source: docs/reports/m2-progress.md | hash: 9d1c6b6b107a0df6 -->
 
 # Avance de M2
 
@@ -8,13 +8,19 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 125 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 129 pruebas.
 
 `dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
 ## Sin hacer
 
-El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, funciones anónimas, la biblioteca estándar (`ui`, `files`, ...) y el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
+El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, funciones anónimas, la biblioteca estándar (`ui`, `files`, ...) y la comprobación de tipos en el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
+
+## Verificador de bytecode
+
+Los programas se verifican antes de ejecutarse: registros, saltos y tablas, llamadas a funciones y métodos privados, y la creación de un objeto con campos privados desde otro archivo.
+
+**Falta:** los tipos de los registros, así que no se verifica el acceso a **campos** privados (ni la creación de tipos de valor privados). Para eso el bytecode necesita información de tipos; encaja al definir el formato `.dpk` (M4), la primera vez que se cargue bytecode desde disco.
 
 ## Límites de esta versión
 

@@ -8,6 +8,7 @@ use std::io::Write;
 use std::rc::{Rc, Weak};
 
 use crate::value::Dead;
+use crate::verify::verify;
 use crate::{BinOp, Function, Instr, Items, Object, OnError, Program, Reg, Step, Value};
 
 /// Deepest chain of calls before the program stops.
@@ -165,12 +166,17 @@ impl Frame {
 /// Returns a [`RuntimeError`] for an arithmetic failure, an index out of range, too deep
 /// recursion, a failed write or malformed bytecode.
 pub fn run(program: &Program, out: &mut dyn Write) -> Result<Report, RuntimeError> {
-    let main = program.functions.first().ok_or_else(|| RuntimeError {
+    let invalid = |message: String| RuntimeError {
         code: BAD,
         file: 0,
         line: 0,
-        message: "invalid bytecode".to_owned(),
-    })?;
+        message,
+    };
+    verify(program).map_err(|e| invalid(format!("invalid bytecode: {e}")))?;
+    let main = program
+        .functions
+        .first()
+        .ok_or_else(|| invalid("invalid bytecode".to_owned()))?;
     let dead: Dead = Rc::default();
     let mut frames = vec![new_frame(main, 0, 0)];
     let mut objects = Objects::default();

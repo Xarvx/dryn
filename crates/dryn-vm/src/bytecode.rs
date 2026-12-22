@@ -254,6 +254,16 @@ pub enum Instr {
 pub struct Function {
     /// Name, for error messages.
     pub name: String,
+    /// How many of the first registers receive arguments, `self` included.
+    pub params: u32,
+    /// Whether it can end with [`Instr::Fail`].
+    pub fails: bool,
+    /// Declared with `pub`.
+    pub public: bool,
+    /// The type it is a method of.
+    pub method_of: Option<u32>,
+    /// Whether it is a `drop` block, which no instruction may call.
+    pub drops: bool,
     /// Index into [`Program::files`].
     pub file: u32,
     /// Registers a frame needs; parameters come first.
@@ -269,6 +279,10 @@ pub struct Function {
 pub struct Class {
     /// Name, for reports.
     pub name: String,
+    /// File that declares it, as an index into [`Program::files`].
+    pub file: u32,
+    /// Only its own file may create objects of a type with private fields.
+    pub private_fields: bool,
     /// Function that runs when an object is released; it receives `self` in register 0.
     pub drop: Option<u32>,
 }

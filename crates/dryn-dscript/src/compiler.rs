@@ -104,6 +104,8 @@ struct Source<'a> {
     pos: Pos,
     name: String,
     body: &'a Block,
+    public: bool,
+    drops: bool,
     /// The type of `self` and whether it may be modified.
     this: Option<(usize, bool)>,
 }
@@ -180,6 +182,15 @@ struct Loop {
     continues: Vec<usize>,
 }
 
+/// What the verifier needs to know about a function besides its code.
+#[derive(Default, Clone, Copy)]
+struct Header {
+    params: u32,
+    public: bool,
+    method_of: Option<u32>,
+    drops: bool,
+}
+
 /// State of the function being compiled.
 struct Body {
     code: Vec<Instr>,
@@ -246,8 +257,13 @@ impl Body {
         self.scopes.iter().rev().find_map(|s| s.get(name))
     }
 
-    fn finish(self, name: &str, file: usize) -> Code {
+    fn finish(self, name: &str, file: usize, header: Header) -> Code {
         Code {
+            params: header.params,
+            fails: self.fails.is_some(),
+            public: header.public,
+            method_of: header.method_of,
+            drops: header.drops,
             file: count(file),
             name: name.to_owned(),
             registers: self.high,
@@ -348,7 +364,7 @@ fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
         }
     }
     main.emit(Instr::Return { src: None });
-    compiled.push(main.finish("main", 0));
+    compiled.push(main.finish("main", 0, Header::default()));
 
     for (index, source) in (1..).zip(functions) {
         t.current = source.module;
@@ -403,6 +419,8 @@ fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
                 if *by_ref {
                     t.classes.push(Class {
                         name: qualified.clone(),
+                        file: count(t.current),
+                        private_fields: false,
                         drop: None,
                     });
                 }
@@ -584,6 +602,9 @@ fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
             });
         }
         if let Some(Item::Record(id)) = t.own(name) {
+            if let Some(class) = t.records[id].class {
+                t.classes[class as usize].private_fields = fields.iter().any(|f| !f.public);
+            }
             t.records[id].fields = fields;
         }
     }
@@ -616,6 +637,8 @@ fn declare_functions<'a>(
                     pos: stmt.pos,
                     name: f.name.clone(),
                     body: &f.body,
+                    public: f.vis != Visibility::Private,
+                    drops: false,
                     this: None,
                 });
                 // Function 0 is the top level.
@@ -658,6 +681,8 @@ fn declare_functions<'a>(
                                 pos: stmt.pos,
                                 name: format!("{name}.drop"),
                                 body,
+                                public: false,
+                                drops: true,
                                 this: Some((id, true)),
                             });
                         }
@@ -991,6 +1016,8 @@ impl<'a> Tables<'a> {
             pos,
             name,
             body: &f.body,
+            public: f.vis != Visibility::Private,
+            drops: false,
             this: Some((id, mutates)),
         });
         Ok(())
@@ -1084,7 +1111,13 @@ impl<'a> Tables<'a> {
             );
         }
         b.emit(Instr::Return { src: None });
-        Ok(b.finish(&source.name, source.module))
+        let header = Header {
+            params: count(self.signatures[id].params.len() + usize::from(source.this.is_some())),
+            public: source.public,
+            method_of: source.this.map(|(record, _)| count(record)),
+            drops: source.drops,
+        };
+        Ok(b.finish(&source.name, source.module, header))
     }
 
     /// Compiles a block in its own scope and releases what it declared.
