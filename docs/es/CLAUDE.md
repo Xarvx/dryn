@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 2e24933b651e6dc8 -->
+<!-- source: CLAUDE.md | hash: b7a27cf566136db1 -->
 
 # Dryn
 
@@ -155,6 +155,7 @@ Registro: `docs/decisions/0002-naming.md`.
 Claude toma esta decisión. El dueño del proyecto delegó las decisiones técnicas de Rust.
 
 - DScript se compila a **bytecode**.
+- La VM es de registros (registro 0011).
 - Una **VM propia** ejecuta el bytecode dentro del runtime de Dryn.
 - La VM va incluida en las plantillas precompiladas (ver sección 6.1).
 - El usuario de DScript nunca invoca el compilador de Rust.
@@ -529,6 +530,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] OFL-1.1 solo para fuentes (registro 0008).
 - [x] Valores por defecto de render: GPU de bajo consumo, Direct3D 12 en Windows (registro 0009).
 - [x] M2 empieza con M1 abierto (registro 0010).
+- [x] `not`, `print` y VM de registros (registro 0011).
 - [x] Ejecución de DScript: bytecode y VM propia.
 - [x] Tipado: estático con inferencia.
 - [x] Runtime asíncrono y cliente HTTP: `tokio` y `reqwest`.

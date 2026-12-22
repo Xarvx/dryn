@@ -141,6 +141,11 @@ else:
 - Every `match` branch ends in `:`.
 - `match` must cover all cases. The compiler checks it.
 
+- `not x` negates a `Bool`. It binds looser than comparisons and tighter than `and`. **[Decided]** (record 0011)
+- A `choice` case with data is matched with `name(a, b):`. **[Decided]** (record 0011)
+- `print(value)` writes one line to the console. **[Decided]** (record 0011)
+- Escapes in text: `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}`. **[Decided]** (record 0011)
+
 ## 6. Functions
 
 ```
@@ -788,7 +793,7 @@ Rules:
 - Only `shared` objects and sent buffers cross between heaps.
 - Those objects use atomic counting. A bit in their header marks it.
 - The VM verifier checks that only sendable values cross threads.
-- The VM is register-based. **[Open]**
+- The VM is register-based. **[Decided]** (record 0011)
 - Reactive state compiles as a dependency graph.
 - The view compiles to a node tree with targeted updates.
 
@@ -872,7 +877,7 @@ pub component Weather:
 - [ ] Package definition and `dryn.toml`.
 - [ ] Thread-model tweaks: `await` in `offload`, `atomic`, priorities.
 - [ ] Cycle analysis rules.
-- [ ] Register or stack VM.
+- [x] Register-based VM (record 0011).
 - [ ] Final syntax of `watch`, `prop` and animations.
 - [ ] Style and theme format.
 - [ ] Resource handling (images, fonts) in the payload.

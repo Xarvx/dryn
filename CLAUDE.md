@@ -153,6 +153,7 @@ Record: `docs/decisions/0002-naming.md`.
 Claude makes this decision. The project owner delegated the technical Rust decisions.
 
 - DScript compiles to **bytecode**.
+- The VM is register-based (record 0011).
 - A **custom VM** runs the bytecode inside the Dryn runtime.
 - The VM ships in the precompiled templates (see section 6.1).
 - The DScript user never invokes the Rust compiler.
@@ -528,6 +529,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] OFL-1.1 for fonts only (record 0008).
 - [x] Render defaults: low-power GPU, Direct3D 12 on Windows (record 0009).
 - [x] M2 starts while M1 stays open (record 0010).
+- [x] `not`, `print` and a register VM (record 0011).
 - [x] DScript execution: bytecode and own VM.
 - [x] Typing: static with inference.
 - [x] Async runtime and HTTP client: `tokio` and `reqwest`.

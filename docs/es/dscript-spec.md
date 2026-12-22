@@ -1,4 +1,4 @@
-<!-- source: docs/dscript-spec.md | hash: 86a337f21017872c -->
+<!-- source: docs/dscript-spec.md | hash: 0a047228fa17dcbd -->
 
 # DScript: especificación (borrador 0.4)
 
@@ -142,6 +142,11 @@ else:
 - `break` y `continue` funcionan como en Python.
 - Cada rama de `match` termina en `:`.
 - `match` debe cubrir todos los casos. El compilador lo verifica.
+
+- `not x` niega un `Bool`. Une más débil que las comparaciones y más fuerte que `and`. **[Decidido]** (registro 0011)
+- Un caso de `choice` con datos se compara con `nombre(a, b):`. **[Decidido]** (registro 0011)
+- `print(valor)` escribe una línea en la consola. **[Decidido]** (registro 0011)
+- Escapes en textos: `\n`, `\t`, `\r`, `\"`, `\\`, `\{`, `\}`. **[Decidido]** (registro 0011)
 
 ## 6. Funciones
 
@@ -790,7 +795,7 @@ Reglas:
 - Solo los objetos `shared` y los buffers enviados cruzan entre montones.
 - Esos objetos usan conteo atómico. Un bit en su cabecera lo indica.
 - El verificador de la VM comprueba que solo valores enviables crucen hilos.
-- La VM es de registros. **[Abierto]**
+- La VM es de registros. **[Decidido]** (registro 0011)
 - El estado reactivo se compila como un grafo de dependencias.
 - La vista se compila a un árbol de nodos con actualizaciones puntuales.
 
@@ -874,7 +879,7 @@ pub component Weather:
 - [ ] Definición de paquete y `dryn.toml`.
 - [ ] Ajustes del modelo de hilos: `await` en `offload`, `atomic`, prioridades.
 - [ ] Reglas del análisis de ciclos.
-- [ ] VM de registros o de pila.
+- [x] VM de registros (registro 0011).
 - [ ] Sintaxis final de `watch`, `prop` y animaciones.
 - [ ] Formato de estilos y temas.
 - [ ] Manejo de recursos (imágenes, fuentes) en el payload.
