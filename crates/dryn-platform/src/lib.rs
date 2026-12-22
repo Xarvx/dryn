@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Zlib
 
-//! Everything that depends on the operating system: windows and input.
+//! Everything that depends on the operating system: windows, input and screen
+//! readers.
 
+mod access;
 mod input;
 mod jobs;
 mod window;

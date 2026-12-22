@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 583178e593d585fa -->
+<!-- source: CLAUDE.md | hash: 1da6acfd9b5787c4 -->
 
 # Dryn
 
@@ -551,7 +551,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [ ] Crates de ZIP, firma de APK y MSI.
 - [ ] CI de plantillas.
 - [x] Arquitectura de render, diseño y animación (borrador en `docs/render-spec.md`).
-- [x] Accesibilidad desde el diseño (puente candidato: AccessKit).
+- [x] Accesibilidad desde el diseño (puente: AccessKit, registro 0017).
 - [x] Bibliotecas de dibujo, texto y ventanas para escritorio (registro 0017).
 - [x] La GPU dibuja por defecto; meta de memoria de 150 MB (registro 0018).
 - [x] Un componente avisa a su padre con `event` y `emit` (registro 0019).

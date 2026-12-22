@@ -5,7 +5,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use dryn_core::{Event, Key, Move};
+use dryn_core::{Event, FieldText, Key, Move, Piece, Request, Role, Semantic, Semantics};
 use dryn_layout::{Area, Axis, Direction, Edges, Node, Style, compute};
 use dryn_render::{Clip, Color, DrawList, Glyph, Item, RoundRect};
 use dryn_text::{Content, Editor, PlacedGlyph, TextEngine};
@@ -29,43 +29,13 @@ const SHORTEST_BAR: f32 = 24.0;
 /// How far an arrow key moves the content of a scroll, and which part of its height a page is.
 const STEP: f32 = 40.0;
 const PAGE: f32 = 0.9;
+/// How many letters a piece of text for a screen reader has at most: they are counted in a byte.
+const PIECE: usize = 255;
 /// Width of the text cursor.
 const CARET: f32 = 1.5;
 /// Dark enough to read on white.
 const PLACEHOLDER_COLOR: Color = Color::rgb(107, 114, 128);
 const SELECTION: Color = Color::rgb(191, 215, 254);
-
-/// What a widget is, for screen readers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
-    /// A piece of text.
-    Label,
-    /// Something to press.
-    Button,
-    /// A line of text to edit.
-    TextField,
-    /// Several lines of text to edit.
-    TextArea,
-}
-
-/// One entry of the semantic tree, in reading order.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Semantic {
-    /// What it is.
-    pub role: Role,
-    /// What it says.
-    pub name: String,
-    /// The text inside, if it is to edit.
-    pub value: Option<String>,
-    /// What it shows while it is empty.
-    pub placeholder: Option<String>,
-    /// Its language, if the widget sets one.
-    pub lang: Option<String>,
-    /// Where it is, in physical pixels.
-    pub area: Area,
-    /// Whether it has the keyboard focus.
-    pub focused: bool,
-}
 
 /// A piece of text to measure.
 struct Words {
@@ -120,6 +90,8 @@ struct Scroller {
     overflow: f32,
     /// The scroll it is in.
     parent: Option<usize>,
+    /// Its entry in the semantic tree.
+    entry: usize,
 }
 
 /// The text field that is being edited.
@@ -341,6 +313,43 @@ impl Areas<'_> {
     }
 }
 
+/// The parts of a text that a screen reader goes through, for a text that begins at `origin`.
+fn pieces(content: &Content, text: &str, origin: (f32, f32)) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut top = origin.1;
+    for row in 0..content.rows() {
+        let (mut start, mut letters) = content.letters(text, row);
+        for letter in &mut letters {
+            letter.x += origin.0;
+        }
+        // An empty row is a piece too.
+        let chunks = letters.len().div_ceil(PIECE).max(1);
+        let mut rest = letters.as_slice();
+        for chunk in 0..chunks {
+            let (letters, after) = rest.split_at(rest.len().min(PIECE));
+            rest = after;
+            let end = start + letters.iter().map(|l| usize::from(l.len)).sum::<usize>();
+            let left = letters.iter().map(|l| l.x).reduce(f32::min);
+            let right = letters.iter().map(|l| l.x + l.width).reduce(f32::max);
+            let left = left.unwrap_or(origin.0);
+            pieces.push(Piece {
+                text: text.get(start..end).unwrap_or_default().to_owned(),
+                area: Area {
+                    x: left,
+                    y: top,
+                    width: right.unwrap_or(left) - left,
+                    height: content.line_height(),
+                },
+                letters: letters.to_vec(),
+                continues: chunk > 0,
+            });
+            start = end;
+        }
+        top += content.line_height();
+    }
+    pieces
+}
+
 /// A frame being drawn.
 struct Painting<'a> {
     scale: f32,
@@ -518,6 +527,40 @@ where
         &self.semantics
     }
 
+    /// The semantic tree of the last frame, with the text of its fields.
+    pub fn accessible(&mut self) -> Semantics {
+        let from_end = self.direction == Direction::RightToLeft;
+        let fields = self.semantics.iter().enumerate();
+        let fields = fields.filter(|(_, s)| matches!(s.role, Role::TextField | Role::TextArea));
+        let controls = self.controls.iter().filter(|c| c.is_field());
+        let mut texts = Vec::new();
+        for ((entry, semantic), control) in fields.zip(controls) {
+            let Action::Edit {
+                value,
+                size,
+                inner,
+                origin,
+                multiline,
+                ..
+            } = &control.action
+            else {
+                continue;
+            };
+            let width = multiline.then_some(inner.width);
+            let content = self.text.content(value, *size, width, from_end);
+            let editing = self.editing.as_ref().filter(|_| semantic.focused);
+            texts.push(FieldText {
+                entry,
+                pieces: pieces(&content, value, *origin),
+                selection: editing.map(|e| (e.editor.anchor(), e.editor.caret())),
+            });
+        }
+        Semantics {
+            entries: self.semantics.clone(),
+            texts,
+        }
+    }
+
     /// Where the text cursor was drawn, if a field has the keyboard, in physical pixels. The
     /// system shows its input method there.
     pub fn caret(&self) -> Option<Area> {
@@ -632,11 +675,17 @@ where
         {
             area = caret;
         }
+        let scroller = control.scroller;
+        self.show(area, scroller)
+    }
+
+    /// Moves a scroll and those around it until an area inside shows. Returns whether any did.
+    fn show(&mut self, mut area: Area, scroller: Option<usize>) -> bool {
         // Room for the ring.
         let ring = RING * self.frame.2;
         area.y -= ring;
         area.height += 2.0 * ring;
-        let mut next = control.scroller;
+        let mut next = scroller;
         let mut any = false;
         while let Some(index) = next {
             let Some(scroller) = self.scrollers.get(index) else {
@@ -722,6 +771,7 @@ where
     /// Draws the content of a scroll, whose area is next in `areas`, and how far it has moved.
     fn scroll_area(
         &mut self,
+        element: &Element<M>,
         children: &[Element<M>],
         area: Area,
         areas: &mut Areas<'_>,
@@ -738,7 +788,9 @@ where
             visible: painting.visible(area),
             overflow,
             parent: painting.scroller,
+            entry: self.semantics.len(),
         });
+        self.describe(Role::Scroll, "", element, area, false, painting);
         self.scroll_by(index, 0.0);
         let offset = self.scrolled.get(index).copied().unwrap_or(0.0);
 
@@ -774,7 +826,7 @@ where
         match &element.kind {
             Kind::Scroll(children) => {
                 self.back(element, area, painting);
-                self.scroll_area(children, area, areas, painting);
+                self.scroll_area(element, children, area, areas, painting);
             }
             Kind::Group(children) => {
                 self.back(element, area, painting);
@@ -788,7 +840,7 @@ where
                     let size = element.size * scale;
                     self.words(words, size, area, element.color, painting.list);
                 }
-                self.describe(Role::Label, words, element, area, false);
+                self.describe(Role::Label, words, element, area, false, painting);
             }
             Kind::Button { label, message } => {
                 self.button(element, label, message, area, areas, painting);
@@ -834,7 +886,7 @@ where
                     Role::TextField
                 };
                 let name = element.label.as_deref().unwrap_or_default();
-                self.describe(role, name, element, area, focused);
+                self.describe(role, name, element, area, focused, painting);
                 if let Some(last) = self.semantics.last_mut() {
                     last.value = Some(value.clone());
                 }
@@ -884,7 +936,7 @@ where
             scroller: painting.scroller,
             action: Action::Press(message.clone()),
         });
-        self.describe(Role::Button, label, element, area, focused);
+        self.describe(Role::Button, label, element, area, focused, painting);
     }
 
     /// Draws the box of a field and returns where its text shows.
@@ -1038,8 +1090,12 @@ where
         element: &Element<M>,
         area: Area,
         focused: bool,
+        painting: &Painting<'_>,
     ) {
+        let around = painting.scroller;
+        let parent = around.and_then(|index| self.scrollers.get(index));
         self.semantics.push(Semantic {
+            parent: parent.map(|scroller| scroller.entry),
             role,
             name: name.to_owned(),
             value: None,
@@ -1344,7 +1400,66 @@ where
             Event::Erase(to) => self.edit(|e| e.erase(to)),
             Event::Undo => self.edit(Editor::undo),
             Event::Redo => self.edit(Editor::redo),
+            Event::Request { role, nth, request } => self.request(role, nth, request),
         }
+    }
+
+    /// Does what a screen reader asks of a widget.
+    fn request(&mut self, role: Role, nth: usize, request: Request) -> bool {
+        let same = self.semantics.iter().enumerate();
+        let mut same = same.filter(|(_, s)| s.role == role);
+        let Some((entry, semantic)) = same.nth(nth) else {
+            return false;
+        };
+        if request == Request::Show {
+            let around = semantic.parent;
+            let area = semantic.area;
+            let scroller = self.scrollers.iter().position(|s| Some(s.entry) == around);
+            self.reveal = false;
+            let moved = self.show(area, scroller);
+            self.stale |= moved;
+            return moved;
+        }
+        let is_control = |role| !matches!(role, Role::Label | Role::Scroll);
+        if !is_control(role) {
+            return false;
+        }
+        let before = self.semantics.iter().take(entry);
+        let index = before.filter(|s| is_control(s.role)).count();
+        if role == Role::Button {
+            match request {
+                Request::Press => self.press(index),
+                Request::Focus => self.set_focus(Some(index)),
+                _ => return false,
+            }
+            return true;
+        }
+        self.set_focus(Some(index));
+        match request {
+            Request::Select { anchor, caret } => {
+                if let Some(editing) = &mut self.editing {
+                    editing.editor.place(anchor, false);
+                    editing.editor.place(caret, true);
+                    editing.follow = true;
+                    editing.goal = None;
+                }
+            }
+            Request::Insert(text) => {
+                self.edit(|e| e.insert(&text));
+            }
+            Request::SetText(text) => {
+                self.edit(|e| {
+                    e.select_all();
+                    if text.is_empty() {
+                        e.erase(Move::Left)
+                    } else {
+                        e.insert(&text)
+                    }
+                });
+            }
+            Request::Press | Request::Focus | Request::Show => {}
+        }
+        true
     }
 
     /// The control under the pointer, if it looks different because of it.

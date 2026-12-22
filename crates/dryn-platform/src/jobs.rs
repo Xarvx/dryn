@@ -42,6 +42,25 @@ pub(crate) struct Done {
     pub(crate) answer: Answer,
 }
 
+/// Something that wakes the window up from another thread.
+#[derive(Debug)]
+pub(crate) enum Wake {
+    Done(Done),
+    Access(accesskit_winit::Event),
+}
+
+impl From<Done> for Wake {
+    fn from(done: Done) -> Self {
+        Self::Done(done)
+    }
+}
+
+impl From<accesskit_winit::Event> for Wake {
+    fn from(event: accesskit_winit::Event) -> Self {
+        Self::Access(event)
+    }
+}
+
 /// Reads and writes files one by one, in the order they were asked for, so that two writes to
 /// the same file cannot mix.
 struct Worker {
@@ -50,7 +69,7 @@ struct Worker {
 }
 
 pub(crate) struct Jobs {
-    done: EventLoopProxy<Done>,
+    done: EventLoopProxy<Wake>,
     /// Started with the first file.
     worker: Option<Worker>,
     closing: Arc<AtomicBool>,
@@ -86,7 +105,7 @@ fn work(queue: &Receiver<(u64, Job)>, closing: &AtomicBool, done: impl Fn(Done))
 }
 
 impl Jobs {
-    pub(crate) fn new(done: EventLoopProxy<Done>) -> Self {
+    pub(crate) fn new(done: EventLoopProxy<Wake>) -> Self {
         Self {
             done,
             worker: None,
@@ -105,7 +124,7 @@ impl Jobs {
             // A dialog that does not open is like one that is cancelled.
             let answer = if picks { Ok(None) } else { Err(e.to_string()) };
             // It only fails if the window has closed.
-            let _ = self.done.send_event(Done { id, answer });
+            let _ = self.done.send_event(Done { id, answer }.into());
         }
     }
 
@@ -118,10 +137,13 @@ impl Jobs {
         let done = self.done.clone();
         let wait = move |picked: Option<rfd::FileHandle>| {
             let path = picked.map(|file| file.path().to_string_lossy().into_owned());
-            let _ = done.send_event(Done {
-                id,
-                answer: Ok(path),
-            });
+            let _ = done.send_event(
+                Done {
+                    id,
+                    answer: Ok(path),
+                }
+                .into(),
+            );
         };
         // The system wants them created here, but waiting for them must not stop the window.
         let thread = Builder::new().name("dryn-dialog".to_owned());
@@ -143,7 +165,7 @@ impl Jobs {
                 .name("dryn-files".to_owned())
                 .spawn(move || {
                     work(&jobs, &closing, |answer| {
-                        let _ = done.send_event(answer);
+                        let _ = done.send_event(answer.into());
                     });
                 })?;
             self.worker = Some(Worker { queue, thread });

@@ -374,7 +374,7 @@ Suggested crate: `dryn-anim`.
 
 - Every widget has a semantic **role** and **label**.
 - The semantic tree is built together with the UI tree.
-- Bridge candidate: `AccessKit`.
+- Bridge: `AccessKit` (record 0017).
 - Target readers:
 
 | Platform | Reader |

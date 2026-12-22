@@ -550,7 +550,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [ ] ZIP, APK signing and MSI crates.
 - [ ] Template CI.
 - [x] Render, layout and animation architecture (draft in `docs/render-spec.md`).
-- [x] Accessibility by design (candidate bridge: AccessKit).
+- [x] Accessibility by design (bridge: AccessKit, record 0017).
 - [x] Drawing, text and window libraries for desktop (record 0017).
 - [x] The GPU draws by default; memory goal of 150 MB (record 0018).
 - [x] A component tells its parent with `event` and `emit` (record 0019).

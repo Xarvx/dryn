@@ -5,18 +5,19 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use dryn_core::Event;
+use dryn_core::{Event, Semantics};
 use dryn_render::gpu::Gpu;
 use dryn_render::{DrawList, cpu};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowId};
 
+use crate::access::Access;
 use crate::input::{Input, input};
-use crate::jobs::{Answer, Done, Job, Jobs};
+use crate::jobs::{Answer, Done, Job, Jobs, Wake};
 
 /// How to open the window.
 #[derive(Debug, Clone)]
@@ -55,6 +56,12 @@ pub trait App {
     /// Where the user is writing, asked after each frame. Without it, input methods are off.
     fn text_cursor(&self) -> Option<TextCursor> {
         None
+    }
+
+    /// What screen readers have to know about the last frame. It is only asked for while one is
+    /// listening.
+    fn accessible(&mut self) -> Semantics {
+        Semantics::default()
     }
 
     /// Text to put in the clipboard, asked after each event.
@@ -180,6 +187,8 @@ struct Runner<'a, A, R> {
     clipboard: Option<arboard::Clipboard>,
     screen: Option<Screen>,
     jobs: Jobs,
+    wake: EventLoopProxy<Wake>,
+    access: Option<Access>,
     frames: u64,
     failure: Option<PlatformError>,
 }
@@ -192,9 +201,15 @@ where
     fn open(&mut self, events: &ActiveEventLoop) -> Result<(), PlatformError> {
         let attributes = Window::default_attributes()
             .with_title(&self.options.title)
-            .with_inner_size(LogicalSize::new(self.options.width, self.options.height));
+            .with_inner_size(LogicalSize::new(self.options.width, self.options.height))
+            // Screen readers must be connected before it shows.
+            .with_visible(false);
         let window = Arc::new(events.create_window(attributes).map_err(window_error)?);
+        let wake = self.wake.clone();
+        let adapter = accesskit_winit::Adapter::with_event_loop_proxy(events, &window, wake);
+        self.access = Some(Access::new(adapter));
         let (screen, backend) = open_screen(&window, self.options.force_cpu)?;
+        window.set_visible(true);
         (self.ready)(&backend);
         window.request_redraw();
         self.screen = Some(screen);
@@ -270,7 +285,38 @@ where
             Screen::Cpu(surface) => present_cpu(surface, &list, size.width, size.height)?,
         };
         self.frames += u64::from(shown);
+        self.tell();
         Ok(())
+    }
+
+    /// Tells screen readers what has changed.
+    fn tell(&mut self) {
+        if let Some(access) = &mut self.access {
+            access.update(&self.options.title, || self.app.accessible());
+        }
+    }
+
+    /// Answers to a screen reader.
+    fn listen(&mut self, events: &ActiveEventLoop, event: accesskit_winit::WindowEvent) {
+        use accesskit_winit::WindowEvent::{
+            AccessibilityDeactivated, ActionRequested, InitialTreeRequested,
+        };
+        let Some(access) = &mut self.access else {
+            return;
+        };
+        match event {
+            InitialTreeRequested => {
+                access.forget();
+                self.tell();
+            }
+            AccessibilityDeactivated => access.forget(),
+            ActionRequested(request) => {
+                if let Some(event) = access.event(request) {
+                    let changed = self.send(Input::Event(event));
+                    self.after(events, changed);
+                }
+            }
+        }
     }
 
     /// The clipboard, or nothing if the system does not give it: then copying does nothing.
@@ -319,7 +365,7 @@ where
     }
 }
 
-impl<A, R> ApplicationHandler<Done> for Runner<'_, A, R>
+impl<A, R> ApplicationHandler<Wake> for Runner<'_, A, R>
 where
     A: App,
     R: FnMut(&Backend),
@@ -332,12 +378,20 @@ where
         }
     }
 
-    fn user_event(&mut self, events: &ActiveEventLoop, Done { id, answer }: Done) {
-        let changed = self.app.job_done(id, answer);
-        self.after(events, changed);
+    fn user_event(&mut self, events: &ActiveEventLoop, event: Wake) {
+        match event {
+            Wake::Done(Done { id, answer }) => {
+                let changed = self.app.job_done(id, answer);
+                self.after(events, changed);
+            }
+            Wake::Access(event) => self.listen(events, event.window_event),
+        }
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let (Some(window), Some(access)) = (&self.window, &mut self.access) {
+            access.process(window, &event);
+        }
         match event {
             WindowEvent::CloseRequested => events.exit(),
             WindowEvent::Resized(_)
@@ -383,7 +437,7 @@ pub fn run(
     app: &mut impl App,
     ready: impl FnMut(&Backend),
 ) -> Result<Summary, PlatformError> {
-    let events = EventLoop::<Done>::with_user_event()
+    let events = EventLoop::<Wake>::with_user_event()
         .build()
         .map_err(window_error)?;
     // Sleep until something happens: no continuous drawing.
@@ -399,6 +453,8 @@ pub fn run(
         clipboard: None,
         screen: None,
         jobs: Jobs::new(events.create_proxy()),
+        wake: events.create_proxy(),
+        access: None,
         frames: 0,
         failure: None,
     };

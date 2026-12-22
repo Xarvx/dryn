@@ -2,6 +2,8 @@
 
 //! Input events, the same on every platform. Positions are in physical pixels.
 
+use crate::{Request, Role};
+
 /// A key the widgets understand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Key {
@@ -95,4 +97,13 @@ pub enum Event {
     Undo,
     /// Do again what was undone.
     Redo,
+    /// A screen reader asks something of a widget.
+    Request {
+        /// What the widget is.
+        role: Role,
+        /// Its place among those that are the same, from 0.
+        nth: usize,
+        /// What it asks.
+        request: Request,
+    },
 }

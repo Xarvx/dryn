@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m3-progress.md | hash: 91b78deb6081477d -->
+<!-- source: docs/reports/m3-progress.md | hash: 1c3909d44c8153b7 -->
 
 # Avance de M3
 
@@ -15,6 +15,7 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - Edición de texto, de una o varias líneas: cursor y selección con teclado y puntero, caracteres enteros y palabras, deshacer y rehacer, desplazamiento del texto largo (también con la rueda), y el texto que compone un método de entrada, con la parte que convierte subrayada más gruesa.
 - Tareas (registro 0021): `async fn`, `await`, `spawn`, y el módulo `files` con los diálogos del sistema. La ventana sigue mientras una tarea espera.
 - `Scroll`: se mueve con la rueda y con las flechas, las teclas de página, Inicio y Fin. El teclado trae a la vista lo que alcanza. Lo que está oculto no se dibuja ni se puede pulsar.
+- Lectores de pantalla, mediante `AccessKit` (`accesskit` y `accesskit_winit`, registro 0017): roles, nombres, idioma, foco, y el texto de los campos con su cursor y su selección. Un lector puede pulsar, dar el foco, seleccionar, escribir y traer a la vista lo que un `Scroll` oculta. No cuesta nada hasta que uno pregunta; entonces solo se envía lo que cambió.
 - `dryn-render`: recorte a un rectángulo, en los dos backends.
 - `dryn-platform`: una ventana que dibuja solo cuando se le pide, muestra cuadros de la GPU y pasa a la CPU si la GPU falla.
 
@@ -86,6 +87,8 @@ El bloc de notas con archivos, en una ventana real: cancelar, guardar en un arch
 
 La lista de tareas dentro de un `Scroll`, en una ventana real: de 3 a 6 ms de CPU por cada paso de la rueda con 30 tareas, y 2,6 ms con 1.000 (69 ms antes de conservar la distribución mientras el estado no cambia). De 135 a 137 MB (de 118 a 120 privados) y 0 ms en 3 s en reposo. Tras un cambio del estado se vuelve a distribuir la lista entera.
 
+Lectores de pantalla, con un programa que usa UI Automation, la interfaz de Windows que usa el Narrador, sobre una ventana real: leyó el árbol de la lista de tareas y del bloc de notas, movió el foco, escribió en un campo, seleccionó dos palabras y pulsó un botón, y la app respondió cada vez. 138 MB (118 privados) y 0 ms en 3 s en reposo con el lector conectado. `dryn.exe` ocupa 12,6 MB. **No** se ha probado de oído con el Narrador, ni en Linux ni macOS.
+
 ## Biblioteca del portapapeles
 
 Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No está en el registro 0017 y espera aprobación. La alternativa es código propio para cada sistema, con `unsafe`. En Windows añade dos bibliotecas pequeñas (`clipboard-win` y `error-code`, BSL-1.0).
@@ -96,9 +99,11 @@ Copiar y pegar usan `arboard` (MIT o Apache-2.0) sin su soporte de imágenes. No
 
 ## Sin hacer
 
-`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. Arrastrar la barra de un `Scroll` y moverlo con inercia; el puente con lectores de pantalla; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
+`let`, `watch` y `view on` en componentes; valores en los eventos de un componente; los textos `t"..."`; un tamaño de letra, que `docs/render-spec.md` no define; `fill` y `fit`. Tras cada evento se vuelve a describir la vista **entera**, y no solo lo que cambió como pide la especificación. Arrastrar la barra de un `Scroll` y moverlo con inercia; las pruebas de imagen de los widgets; el tiempo de arranque. El texto usa una sola fuente: otras escrituras (japonés, árabe...) salen como cuadros, también cuando las escribe un método de entrada, y los emoji en color no se dibujan.
 
 El bloc de notas no pregunta antes de perder cambios sin guardar, y el diálogo de guardar no añade `.txt`.
+
+Para los lectores de pantalla: el idioma general de la app, cuando un widget no tiene `lang`; anunciar mensajes que aparecen solos, como un error; y el nombre de un `Scroll`.
 
 En un campo de texto: arrastrar la barra de desplazamiento, que solo muestra la posición; doble clic, Mayús y clic, y el menú contextual. El portapapeles del sistema, los atajos con Control y un método de entrada real **no** se han probado en la ventana nueva: las pruebas los cubren solo sin el sistema.
 

@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use cosmic_text::LayoutGlyph;
+use dryn_core::Letter;
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::PlacedGlyph;
@@ -290,6 +291,56 @@ impl Content {
             all.extend(spans.into_iter().map(|(left, right)| (left, right, top)));
         }
         all
+    }
+
+    /// The letters of a row of `text`, the one that was laid out, with the line break that ends
+    /// it. Also where the row starts, in bytes.
+    #[must_use]
+    pub fn letters(&self, text: &str, row: usize) -> (usize, Vec<Letter>) {
+        let Some((line, from, _)) = self.row(row) else {
+            return (0, Vec::new());
+        };
+        let start = from + line.start;
+        let next = self.row(row + 1);
+        let end = next.map_or(text.len(), |(line, from, _)| from + line.start);
+        let piece = text.get(start..end).unwrap_or_default();
+        let words: Vec<usize> = piece
+            .split_word_bound_indices()
+            .filter(|(_, word)| word.chars().any(char::is_alphanumeric))
+            .map(|(i, _)| i)
+            .collect();
+        let mut letters = Vec::new();
+        for (i, whole) in piece.grapheme_indices(true) {
+            let cell = line.cells.binary_search_by_key(&(line.start + i), |c| c.0);
+            let cell = cell.ok().and_then(|at| line.cells.get(at));
+            // A line break, or a space where the row was broken.
+            let end = line.stops.last().map_or(0.0, |s| s.1);
+            let (left, right) = cell.map_or((end, end), |(_, left, right)| (*left, *right));
+            let mut letter = Letter {
+                len: 0,
+                x: left,
+                width: right - left,
+                word: words.binary_search(&i).is_ok(),
+            };
+            // A letter can carry any number of marks. Its length is in one byte.
+            for c in whole.chars() {
+                #[allow(clippy::cast_possible_truncation)] // From 1 to 4.
+                let more = c.len_utf8() as u8;
+                if let Some(len) = letter.len.checked_add(more) {
+                    letter.len = len;
+                } else {
+                    letters.push(letter);
+                    letter = Letter {
+                        len: more,
+                        x: right,
+                        width: 0.0,
+                        word: false,
+                    };
+                }
+            }
+            letters.push(letter);
+        }
+        (start, letters)
     }
 
     /// The glyphs of some rows, each with the top of its row.

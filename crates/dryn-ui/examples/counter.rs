@@ -11,7 +11,7 @@ use std::io::Write;
 use dryn_core::Event;
 use dryn_platform::{App, Options, PlatformError, run};
 use dryn_render::DrawList;
-use dryn_ui::{Color, Element, Ui, button, column, row, text};
+use dryn_ui::{Color, Element, Semantics, Ui, button, column, row, text};
 
 #[derive(Clone, Copy)]
 enum Message {
@@ -69,6 +69,10 @@ where
 
     fn event(&mut self, event: Event) -> bool {
         self.0.event(event)
+    }
+
+    fn accessible(&mut self) -> Semantics {
+        self.0.accessible()
     }
 }
 

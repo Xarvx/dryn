@@ -71,6 +71,12 @@ impl Editor {
         self.caret
     }
 
+    /// Where the selection starts, which can be after the cursor.
+    #[must_use]
+    pub fn anchor(&self) -> usize {
+        self.anchor
+    }
+
     /// Start and end of the selection. They are equal if nothing is selected.
     #[must_use]
     pub fn selection(&self) -> (usize, usize) {

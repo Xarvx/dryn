@@ -1,4 +1,4 @@
-<!-- source: docs/render-spec.md | hash: 6b9b61664471b974 -->
+<!-- source: docs/render-spec.md | hash: 1faab2ba25090fcb -->
 
 # Renderizador, diseño e interfaz de Dryn (borrador 0.2)
 
@@ -376,7 +376,7 @@ Crate sugerido: `dryn-anim`.
 
 - Cada widget tiene un **rol** y una **etiqueta** semántica.
 - El árbol semántico se construye junto al árbol de UI.
-- Candidato de puente: `AccessKit`.
+- Puente: `AccessKit` (registro 0017).
 - Lectores objetivo:
 
 | Plataforma | Lector |

@@ -13,6 +13,7 @@ Date: 2026-12-22. Status: **in progress.**
 - Text editing, of one line or several: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text (also with the wheel), and text being composed by an input method, with the part being converted underlined thicker.
 - Tasks (record 0021): `async fn`, `await`, `spawn`, and the module `files` with the dialogs of the system. The window goes on while a task waits.
 - `Scroll`: moves with the wheel and with the arrows, page keys, Home and End. The keyboard brings into sight what it reaches. What is hidden is not drawn and cannot be pressed.
+- Screen readers, through `AccessKit` (`accesskit` and `accesskit_winit`, record 0017): roles, names, language, focus, and the text of the fields with its cursor and selection. A reader can press, focus, select, write, and bring into sight what a `Scroll` hides. It costs nothing until one asks; then only what changed is sent.
 - `dryn-render`: clipping to a rectangle, on both backends.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
@@ -84,6 +85,8 @@ The notepad with files, in a real window: cancelling, saving to a new file, open
 
 The list of tasks inside a `Scroll`, in a real window: 3 to 6 ms of CPU for each step of the wheel with 30 tasks, and 2.6 ms with 1,000 (69 ms before keeping the layout while the state does not change). 135 to 137 MB (118 to 120 private) and 0 ms in 3 s idle. After a change of the state, the whole list is still laid out again.
 
+Screen readers, with a program that uses UI Automation, the interface of Windows that Narrator uses, on a real window: it read the tree of the list of tasks and of the notepad, moved the focus, wrote in a field, selected two words and pressed a button, and the app answered each time. 138 MB (118 private) and 0 ms in 3 s idle with the reader connected. `dryn.exe` is 12.6 MB. **Not** tried by ear with Narrator, nor on Linux and macOS.
+
 ## Clipboard library
 
 Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It is not in record 0017 and waits for approval. The alternative is our own code for each system, with `unsafe`. On Windows it adds two small libraries (`clipboard-win` and `error-code`, BSL-1.0).
@@ -94,9 +97,11 @@ Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It i
 
 ## Not done
 
-`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. Dragging the bar of a `Scroll`, and moving it with inertia; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
+`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. Dragging the bar of a `Scroll`, and moving it with inertia; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
 
 The notepad does not ask before losing changes that are not saved, and the save dialog does not add `.txt`.
+
+For screen readers: the general language of the app, when a widget has no `lang`; announcing messages that appear on their own, such as an error; and the name of a `Scroll`.
 
 In a text field: dragging the scroll bar, which only shows the position; double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
 

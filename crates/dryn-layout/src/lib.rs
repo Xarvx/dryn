@@ -5,6 +5,7 @@
 //! Sides are logical (`start`, `end`): in a right-to-left layout the whole result is mirrored
 //! (`docs/render-spec.md`).
 
+pub use dryn_core::Area;
 use taffy::prelude::{
     AlignItems, AvailableSpace, Dimension, Display, FlexDirection, JustifyContent, Line, NodeId,
     Size, TaffyTree, flex, length, line,
@@ -111,27 +112,6 @@ pub struct Node<T> {
     pub content: Option<T>,
     /// Children.
     pub children: Vec<Node<T>>,
-}
-
-/// Where a node ended up, from the top left corner of the window.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Area {
-    /// Left edge.
-    pub x: f32,
-    /// Top edge.
-    pub y: f32,
-    /// Width.
-    pub width: f32,
-    /// Height.
-    pub height: f32,
-}
-
-impl Area {
-    /// Whether a point is inside.
-    #[must_use]
-    pub fn contains(&self, x: f32, y: f32) -> bool {
-        x >= self.x && x < self.x + self.width && y >= self.y && y < self.y + self.height
-    }
 }
 
 fn convert(style: &Style) -> taffy::Style {

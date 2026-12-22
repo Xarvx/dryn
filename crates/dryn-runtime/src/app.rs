@@ -8,8 +8,8 @@ use dryn_core::Event;
 use dryn_platform::{Answer, Job, TextCursor};
 use dryn_render::DrawList;
 use dryn_ui::{
-    Align, Color, Edges, Element, Semantic, Ui, button, column, row, scroll, stack, text,
-    text_area, text_field,
+    Align, Color, Edges, Element, Semantic, Semantics, Ui, button, column, row, scroll, stack,
+    text, text_area, text_field,
 };
 use dryn_vm::{
     Handler, Native, Node, Program, Property, Report, Request, RuntimeError, Session, Trigger,
@@ -250,6 +250,10 @@ impl dryn_platform::App for ProgramApp<'_> {
             width: area.width,
             height: area.height,
         })
+    }
+
+    fn accessible(&mut self) -> Semantics {
+        self.ui.accessible()
     }
 
     fn take_copied(&mut self) -> Option<String> {

@@ -9,6 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
+dryn-core = { path = "../dryn-core", version = "0.0.0" }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid"] }
 
 [lints]
