@@ -1,0 +1,23 @@
+## A shopping cart.
+
+from money.format import show
+
+pub type Item:
+    pub name: Text
+    pub cents: Int
+
+pub type Cart:
+    items: List[Item] = []
+
+    pub fn add(mut self, item: Item):
+        items.push(item)
+
+    pub fn summary(self) -> Text:
+        var total = 0
+        for item in items:
+            total += item.cents
+        return "{items.len()} items, {show(total)}"
+
+# A type with private fields is built by its own file.
+pub fn empty() -> Cart:
+    return Cart()

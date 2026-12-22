@@ -134,9 +134,7 @@ fn defaults_must_be_constant() {
 
 #[test]
 fn unfinished_features_say_so() {
-    for src in ["let m = {\"a\": 1}\n", "import ui\n"] {
-        fails(src, "E0200");
-    }
+    fails("let m = {\"a\": 1}\n", "E0200");
 }
 
 #[test]

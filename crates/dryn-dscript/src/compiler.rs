@@ -47,8 +47,44 @@ struct FieldInfo<'a> {
     weak: bool,
 }
 
+/// A top-level name.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Item<'a> {
+    Record(usize),
+    Enum(usize),
+    Function(usize),
+    Const(&'a Expr),
+}
+
+#[derive(Clone, Copy)]
+struct Decl<'a> {
+    item: Item<'a>,
+    public: bool,
+}
+
+/// The names one file can see.
+#[derive(Default)]
+struct Scope<'a> {
+    /// What the file declares.
+    items: HashMap<&'a str, Decl<'a>>,
+    /// `import path as alias`
+    aliases: HashMap<&'a str, usize>,
+    /// `from path import name`
+    from: HashMap<&'a str, (usize, &'a str)>,
+}
+
+/// One source file to compile.
+pub(crate) struct Unit<'a> {
+    /// Dotted module name.
+    pub(crate) name: &'a str,
+    pub(crate) module: &'a Module,
+}
+
 struct RecordInfo<'a> {
-    name: &'a str,
+    /// Qualified with the module outside the entry file.
+    name: String,
+    module: usize,
+    public: bool,
     fields: Vec<FieldInfo<'a>>,
     /// Class index of a `ref type`.
     class: Option<u32>,
@@ -64,6 +100,7 @@ struct MethodInfo {
 
 /// A function body waiting to be compiled.
 struct Source<'a> {
+    module: usize,
     pos: Pos,
     name: String,
     body: &'a Block,
@@ -81,7 +118,8 @@ struct Place {
 }
 
 struct EnumInfo<'a> {
-    name: &'a str,
+    name: String,
+    public: bool,
     cases: Vec<&'a str>,
     /// Data types of each case; only a `choice` has any.
     data: Vec<Vec<Ty>>,
@@ -95,6 +133,7 @@ struct ParamInfo<'a> {
 }
 
 struct Signature<'a> {
+    module: usize,
     params: Vec<ParamInfo<'a>>,
     ret: Ty,
     fails: Option<Ty>,
@@ -104,11 +143,12 @@ struct Signature<'a> {
 struct Tables<'a> {
     records: Vec<RecordInfo<'a>>,
     enums: Vec<EnumInfo<'a>>,
-    record_ids: HashMap<&'a str, usize>,
-    enum_ids: HashMap<&'a str, usize>,
+    scopes: Vec<Scope<'a>>,
     signatures: Vec<Signature<'a>>,
-    function_ids: HashMap<&'a str, usize>,
-    consts: HashMap<&'a str, &'a Expr>,
+    /// The file being compiled.
+    current: usize,
+    /// Constants being expanded, to catch one that refers to itself.
+    expanding: Vec<&'a Expr>,
     constants: Vec<Value>,
     /// Set while compiling a `const` or a default, where nothing may be called or created.
     constant_context: bool,
@@ -206,8 +246,9 @@ impl Body {
         self.scopes.iter().rev().find_map(|s| s.get(name))
     }
 
-    fn finish(self, name: &str) -> Code {
+    fn finish(self, name: &str, file: usize) -> Code {
         Code {
+            file: count(file),
             name: name.to_owned(),
             registers: self.high,
             code: self.code,
@@ -250,29 +291,74 @@ fn count(n: usize) -> u32 {
 /// Returns the first [`Diagnostic`] found: an unknown name, a type that does not match, or a
 /// part of the language that is not implemented yet.
 pub fn compile(module: &Module) -> Res<Program> {
+    compile_units(&[Unit {
+        name: "main",
+        module,
+    }])
+    .map_err(|(_, diagnostic)| diagnostic)
+}
+
+/// Compiles the entry file (first) and everything it imports. An error comes with the index
+/// of the file it is in.
+pub(crate) fn compile_units(units: &[Unit<'_>]) -> Result<Program, (usize, Diagnostic)> {
     let mut t = Tables::default();
-    declare_types(&mut t, module)?;
-    let functions = declare_functions(&mut t, module)?;
+    link(&mut t, units).map_err(|e| (t.current, e))
+}
+
+fn link<'a>(t: &mut Tables<'a>, units: &[Unit<'a>]) -> Res<Program> {
+    t.scopes = units.iter().map(|_| Scope::default()).collect();
+    for (i, unit) in units.iter().enumerate() {
+        t.current = i;
+        declare_names(t, unit)?;
+    }
+    for (i, unit) in units.iter().enumerate() {
+        t.current = i;
+        bind_imports(t, units, unit.module)?;
+    }
+    for (i, unit) in units.iter().enumerate() {
+        t.current = i;
+        declare_variants(t, unit.module)?;
+    }
+    for (i, unit) in units.iter().enumerate() {
+        t.current = i;
+        declare_fields(t, unit.module)?;
+    }
+    let mut functions = Vec::new();
+    for (i, unit) in units.iter().enumerate() {
+        t.current = i;
+        declare_functions(t, unit.module, &mut functions)?;
+    }
+    for (i, unit) in units.iter().enumerate() {
+        t.current = i;
+        t.check_exposed(unit.module)?;
+    }
 
     let mut compiled = Vec::with_capacity(functions.len() + 1);
     let mut main = Body::new(Ty::Unit);
     main.top_level = true;
-    for stmt in &module.body {
+    t.current = 0;
+    for stmt in units.first().map_or(&[][..], |u| &u.module.body) {
         match &stmt.kind {
-            StmtKind::Function(_) | StmtKind::Type { .. } | StmtKind::Enum { .. } => {}
+            StmtKind::Function(_)
+            | StmtKind::Type { .. }
+            | StmtKind::Enum { .. }
+            | StmtKind::Import { .. }
+            | StmtKind::FromImport { .. } => {}
             _ => t.statement(&mut main, stmt)?,
         }
     }
     main.emit(Instr::Return { src: None });
-    compiled.push(main.finish("main"));
+    compiled.push(main.finish("main", 0));
 
     for (index, source) in (1..).zip(functions) {
+        t.current = source.module;
         compiled.push(t.function(index, &source)?);
     }
     Ok(Program {
         functions: compiled,
-        constants: t.constants,
-        classes: t.classes,
+        files: units.iter().map(|u| u.name.to_owned()).collect(),
+        constants: std::mem::take(&mut t.constants),
+        classes: std::mem::take(&mut t.classes),
         enums: t
             .enums
             .iter()
@@ -281,33 +367,59 @@ pub fn compile(module: &Module) -> Res<Program> {
     })
 }
 
-#[allow(clippy::too_many_lines)] // Names, then variants, then fields: one pass each.
-/// First pass: names of types and cases, then field types.
-fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
-    let mut seen = HashSet::new();
-    for stmt in &module.body {
-        let name = match &stmt.kind {
-            StmtKind::Type { name, by_ref, .. } => {
+fn declare_item<'a>(
+    t: &mut Tables<'a>,
+    pos: Pos,
+    name: &'a str,
+    item: Item<'a>,
+    vis: Visibility,
+) -> Res<()> {
+    let decl = Decl {
+        item,
+        public: vis != Visibility::Private,
+    };
+    if t.scopes[t.current].items.insert(name, decl).is_some() {
+        return error(pos, "E0201", format!("`{name}` is declared twice"), None);
+    }
+    Ok(())
+}
+
+/// First pass: every top-level name, so files and declarations can refer to each other.
+fn declare_names<'a>(t: &mut Tables<'a>, unit: &Unit<'a>) -> Res<()> {
+    let qualify = |name: &str, current: usize| {
+        if current == 0 {
+            name.to_owned()
+        } else {
+            format!("{}.{name}", unit.name)
+        }
+    };
+    for stmt in &unit.module.body {
+        match &stmt.kind {
+            StmtKind::Type {
+                vis, name, by_ref, ..
+            } => {
+                let qualified = qualify(name, t.current);
                 let class = by_ref.then(|| count(t.classes.len()));
                 if *by_ref {
                     t.classes.push(Class {
-                        name: name.clone(),
+                        name: qualified.clone(),
                         drop: None,
                     });
                 }
-                t.record_ids.insert(name, t.records.len());
+                declare_item(t, stmt.pos, name, Item::Record(t.records.len()), *vis)?;
                 t.records.push(RecordInfo {
-                    name,
+                    name: qualified,
+                    module: t.current,
+                    public: *vis != Visibility::Private,
                     fields: Vec::new(),
                     class,
                 });
-                name
             }
             StmtKind::Enum {
+                vis,
                 name,
                 variants,
                 with_data,
-                ..
             } => {
                 let mut cases: Vec<&str> = Vec::new();
                 for v in variants {
@@ -316,27 +428,113 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
                     }
                     cases.push(&v.name);
                 }
-                t.enum_ids.insert(name, t.enums.len());
+                declare_item(t, stmt.pos, name, Item::Enum(t.enums.len()), *vis)?;
                 t.enums.push(EnumInfo {
-                    name,
+                    name: qualify(name, t.current),
+                    public: *vis != Visibility::Private,
                     cases,
                     data: Vec::new(),
                     with_data: *with_data,
                 });
-                name
             }
-            StmtKind::Function(f) => &f.name,
-            _ => continue,
-        };
-        if !seen.insert(name.as_str()) {
-            return error(
-                stmt.pos,
-                "E0201",
-                format!("`{name}` is declared twice"),
-                None,
-            );
+            StmtKind::Function(f) => {
+                // The index is filled in once signatures are known.
+                declare_item(t, stmt.pos, &f.name, Item::Function(0), f.vis)?;
+            }
+            StmtKind::Declare {
+                vis,
+                kind: DeclKind::Const,
+                names,
+                value,
+                ..
+            } => {
+                if let [name] = names.as_slice() {
+                    declare_item(t, stmt.pos, name, Item::Const(value), *vis)?;
+                }
+            }
+            StmtKind::Import { .. } | StmtKind::FromImport { .. } => {}
+            // Importing a file must not run anything.
+            _ if t.current != 0 => {
+                return error(
+                    stmt.pos,
+                    "E0301",
+                    "an imported file can only declare things",
+                    Some("move this into a function"),
+                );
+            }
+            _ => {}
         }
     }
+    Ok(())
+}
+
+fn bind_imports<'a>(t: &mut Tables<'a>, units: &[Unit<'a>], module: &'a Module) -> Res<()> {
+    let find = |pos: Pos, path: &str| {
+        units.iter().position(|u| u.name == path).map_or_else(
+            || error(pos, "E0300", format!("module `{path}` was not found"), None),
+            Ok,
+        )
+    };
+    for stmt in &module.body {
+        match &stmt.kind {
+            StmtKind::Import { path, alias } => {
+                let target = find(stmt.pos, path)?;
+                let alias = alias.as_deref().unwrap_or(path);
+                let scope = &mut t.scopes[t.current];
+                if scope.items.contains_key(alias) || scope.aliases.insert(alias, target).is_some()
+                {
+                    return error(
+                        stmt.pos,
+                        "E0201",
+                        format!("`{alias}` is declared twice"),
+                        None,
+                    );
+                }
+            }
+            StmtKind::FromImport { path, names } => {
+                let target = find(stmt.pos, path)?;
+                for name in names {
+                    match t.scopes[target].items.get(name.as_str()) {
+                        Some(d) if d.public => {}
+                        Some(_) => return private(stmt.pos, name, path),
+                        None => {
+                            return error(
+                                stmt.pos,
+                                "E0305",
+                                format!("`{path}` has no `{name}`"),
+                                None,
+                            );
+                        }
+                    }
+                    let scope = &mut t.scopes[t.current];
+                    if scope.items.contains_key(name.as_str())
+                        || scope.from.insert(name, (target, name)).is_some()
+                    {
+                        return error(
+                            stmt.pos,
+                            "E0201",
+                            format!("`{name}` is declared twice"),
+                            None,
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn private<T>(pos: Pos, name: &str, module: &str) -> Res<T> {
+    error(
+        pos,
+        "E0302",
+        format!("`{name}` is private to `{module}`"),
+        Some("declare it with `pub` to use it from other files"),
+    )
+}
+
+fn declare_variants<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
     for stmt in &module.body {
         let StmtKind::Enum { name, variants, .. } = &stmt.kind else {
             continue;
@@ -346,10 +544,14 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
             let types: Res<Vec<Ty>> = v.data.iter().map(|ty| t.resolve(ty, stmt.pos)).collect();
             data.push(types?);
         }
-        if let Some(id) = t.enum_ids.get(name.as_str()) {
-            t.enums[*id].data = data;
+        if let Some(Item::Enum(id)) = t.own(name) {
+            t.enums[id].data = data;
         }
     }
+    Ok(())
+}
+
+fn declare_fields<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
     for stmt in &module.body {
         let StmtKind::Type { name, members, .. } = &stmt.kind else {
             continue;
@@ -381,28 +583,27 @@ fn declare_types<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<()> {
                 weak,
             });
         }
-        if let Some(id) = t.record_ids.get(name.as_str()) {
-            t.records[*id].fields = fields;
+        if let Some(Item::Record(id)) = t.own(name) {
+            t.records[id].fields = fields;
         }
     }
     Ok(())
 }
 
 /// Second pass: constants, then the signatures of functions, methods and `drop` blocks.
-fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<Source<'a>>> {
-    let mut sources = Vec::new();
+fn declare_functions<'a>(
+    t: &mut Tables<'a>,
+    module: &'a Module,
+    sources: &mut Vec<Source<'a>>,
+) -> Res<()> {
     for stmt in &module.body {
         match &stmt.kind {
             StmtKind::Declare {
                 kind: DeclKind::Const,
-                names,
                 value,
                 ..
             } => {
                 t.constant_type(value, None)?;
-                if let [name] = names.as_slice() {
-                    t.consts.insert(name, value);
-                }
             }
             StmtKind::Function(f) => {
                 if f.receiver.is_some() {
@@ -411,23 +612,26 @@ fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<Sour
                 let signature = t.signature(f, stmt.pos)?;
                 t.signatures.push(signature);
                 sources.push(Source {
+                    module: t.current,
                     pos: stmt.pos,
                     name: f.name.clone(),
                     body: &f.body,
                     this: None,
                 });
                 // Function 0 is the top level.
-                t.function_ids.insert(&f.name, sources.len());
+                if let Some(decl) = t.scopes[t.current].items.get_mut(f.name.as_str()) {
+                    decl.item = Item::Function(sources.len());
+                }
             }
             StmtKind::Type { name, members, .. } => {
-                let Some(id) = t.record_ids.get(name.as_str()).copied() else {
+                let Some(Item::Record(id)) = t.own(name) else {
                     continue;
                 };
                 for member in members {
                     match &member.kind {
                         MemberKind::Field(_) => {}
                         MemberKind::Method(f) => {
-                            t.method(id, f, stmt.pos, &mut sources)?;
+                            t.method(id, f, stmt.pos, sources)?;
                         }
                         MemberKind::Drop(body) => {
                             let Some(class) = t.records[id].class else {
@@ -444,11 +648,13 @@ fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<Sour
                                 return error(stmt.pos, "E0201", "`drop` repeats", None);
                             }
                             t.signatures.push(Signature {
+                                module: t.current,
                                 params: Vec::new(),
                                 ret: Ty::Unit,
                                 fails: None,
                             });
                             sources.push(Source {
+                                module: t.current,
                                 pos: stmt.pos,
                                 name: format!("{name}.drop"),
                                 body,
@@ -461,7 +667,7 @@ fn declare_functions<'a>(t: &mut Tables<'a>, module: &'a Module) -> Res<Vec<Sour
             _ => {}
         }
     }
-    Ok(sources)
+    Ok(())
 }
 
 /// Whether every path through the block ends in `return`.
@@ -481,6 +687,136 @@ fn always_returns(block: &Block) -> bool {
 }
 
 impl<'a> Tables<'a> {
+    /// What the current file declares under `name`.
+    fn own(&self, name: &str) -> Option<Item<'a>> {
+        self.scopes[self.current].items.get(name).map(|d| d.item)
+    }
+
+    /// What `name` (possibly `alias.item`) means here, and the file it comes from.
+    fn lookup(&self, pos: Pos, name: &str) -> Res<Option<(Item<'a>, usize)>> {
+        let scope = &self.scopes[self.current];
+        if let Some((alias, item)) = name.rsplit_once('.') {
+            let Some(&module) = scope.aliases.get(alias) else {
+                return Ok(None);
+            };
+            return match self.scopes[module].items.get(item) {
+                Some(d) if d.public || module == self.current => Ok(Some((d.item, module))),
+                Some(_) => private(pos, item, alias),
+                None => Ok(None),
+            };
+        }
+        if let Some(d) = scope.items.get(name) {
+            return Ok(Some((d.item, self.current)));
+        }
+        Ok(scope.from.get(name).and_then(|&(module, item)| {
+            let d = self.scopes[module].items.get(item)?;
+            Some((d.item, module))
+        }))
+    }
+
+    fn is_alias(&self, name: &str) -> bool {
+        self.scopes[self.current].aliases.contains_key(name)
+    }
+
+    /// The dotted name an expression spells, if it cannot be a variable or a field.
+    fn path_name(&self, b: &Body, e: &Expr) -> Option<String> {
+        match &e.kind {
+            ExprKind::Name(n) if b.lookup(n).is_none() && !self.own_field(b, n) => Some(n.clone()),
+            ExprKind::Member(base, n) => Some(format!("{}.{n}", self.path_name(b, base)?)),
+            _ => None,
+        }
+    }
+
+    /// The top-level item an expression names, if any.
+    fn item_at(&self, b: &Body, e: &Expr) -> Res<Option<(Item<'a>, usize)>> {
+        match self.path_name(b, e) {
+            Some(path) => self.lookup(e.pos, &path),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether an expression names a module or an `enum`, rather than a value.
+    fn names_a_container(&self, b: &Body, e: &Expr) -> bool {
+        self.path_name(b, e).is_some_and(|path| {
+            self.is_alias(&path)
+                || !matches!(self.lookup(e.pos, &path), Ok(None))
+                    && !matches!(self.lookup(e.pos, &path), Ok(Some((Item::Const(_), _))))
+        })
+    }
+
+    /// A public declaration must not mention types that other files cannot see.
+    fn check_exposed(&self, module: &'a Module) -> Res<()> {
+        for stmt in &module.body {
+            match &stmt.kind {
+                StmtKind::Function(f) if f.vis != Visibility::Private => {
+                    if let Some(Item::Function(index)) = self.own(&f.name) {
+                        self.exposed_signature(stmt.pos, index)?;
+                    }
+                }
+                StmtKind::Type { vis, name, .. } if *vis != Visibility::Private => {
+                    let Some(Item::Record(id)) = self.own(name) else {
+                        continue;
+                    };
+                    for field in self.records[id].fields.iter().filter(|f| f.public) {
+                        self.exposed(stmt.pos, &field.ty)?;
+                    }
+                    for (_, method) in self.methods.iter().filter(|(k, m)| k.0 == id && m.public) {
+                        self.exposed_signature(stmt.pos, method.index)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn exposed_signature(&self, pos: Pos, index: usize) -> Res<()> {
+        let signature = &self.signatures[index - 1];
+        let types = signature.params.iter().map(|p| &p.ty);
+        for ty in types.chain([&signature.ret]).chain(&signature.fails) {
+            self.exposed(pos, ty)?;
+        }
+        Ok(())
+    }
+
+    fn exposed(&self, pos: Pos, ty: &Ty) -> Res<()> {
+        let hidden = match ty {
+            Ty::List(inner) | Ty::Optional(inner) => return self.exposed(pos, inner),
+            Ty::Record(i) => (!self.records[*i].public).then(|| &self.records[*i].name),
+            Ty::Enum(i) => (!self.enums[*i].public).then(|| &self.enums[*i].name),
+            _ => None,
+        };
+        match hidden {
+            Some(name) => error(
+                pos,
+                "E0304",
+                format!("a `pub` declaration cannot expose the private type `{name}`"),
+                Some("declare the type with `pub` too"),
+            ),
+            None => Ok(()),
+        }
+    }
+
+    /// Expands a constant in the file that declares it.
+    fn const_value(
+        &mut self,
+        b: &mut Body,
+        value: &'a Expr,
+        home: usize,
+        expected: Option<&Ty>,
+    ) -> Res<(Reg, Ty)> {
+        if self.expanding.iter().any(|v| std::ptr::eq(*v, value)) {
+            return error(value.pos, "E0205", "a constant refers to itself", None);
+        }
+        self.expanding.push(value);
+        let outer = std::mem::replace(&mut self.current, home);
+        // On error `current` stays, so the error is reported in the right file.
+        let result = self.constant_expr(b, value, expected)?;
+        self.current = outer;
+        self.expanding.pop();
+        Ok(result)
+    }
+
     fn name_of(&self, ty: &Ty) -> String {
         match ty {
             Ty::Unit => "nothing".to_owned(),
@@ -489,8 +825,8 @@ impl<'a> Tables<'a> {
             Ty::Bool => "Bool".to_owned(),
             Ty::Text => "Text".to_owned(),
             Ty::List(inner) => format!("List[{}]", self.name_of(inner)),
-            Ty::Record(i) => self.records[*i].name.to_owned(),
-            Ty::Enum(i) => self.enums[*i].name.to_owned(),
+            Ty::Record(i) => self.records[*i].name.clone(),
+            Ty::Enum(i) => self.enums[*i].name.clone(),
             Ty::Optional(inner) => format!("{}?", self.name_of(inner)),
         }
     }
@@ -545,9 +881,14 @@ impl<'a> Tables<'a> {
             }
             _ => None,
         };
-        let found = simple
-            .or_else(|| self.record_ids.get(name.as_str()).map(|i| Ty::Record(*i)))
-            .or_else(|| self.enum_ids.get(name.as_str()).map(|i| Ty::Enum(*i)));
+        let found = match simple {
+            Some(t) => Some(t),
+            None => match self.lookup(pos, name)? {
+                Some((Item::Record(i), _)) => Some(Ty::Record(i)),
+                Some((Item::Enum(i), _)) => Some(Ty::Enum(i)),
+                _ => None,
+            },
+        };
         match found {
             Some(t) if args.is_empty() => Ok(t),
             _ => error(pos, "E0204", format!("unknown type `{name}`"), None),
@@ -603,7 +944,12 @@ impl<'a> Tables<'a> {
             Some(ty) => self.resolve(ty, pos)?,
             None => Ty::Unit,
         };
-        Ok(Signature { params, ret, fails })
+        Ok(Signature {
+            module: self.current,
+            params,
+            ret,
+            fails,
+        })
     }
 
     fn method(
@@ -641,6 +987,7 @@ impl<'a> Tables<'a> {
         }
         self.signatures.push(signature);
         sources.push(Source {
+            module: self.current,
             pos,
             name,
             body: &f.body,
@@ -737,7 +1084,7 @@ impl<'a> Tables<'a> {
             );
         }
         b.emit(Instr::Return { src: None });
-        Ok(b.finish(&source.name))
+        Ok(b.finish(&source.name, source.module))
     }
 
     /// Compiles a block in its own scope and releases what it declared.
@@ -1178,7 +1525,7 @@ impl<'a> Tables<'a> {
                     let case = match (&ty, &e.kind) {
                         // `loading` or `State.loading`.
                         (Ty::Enum(_), ExprKind::Name(n)) => Some(n),
-                        (Ty::Enum(id), ExprKind::Member(base, n)) if matches!(&base.kind, ExprKind::Name(e) if e == self.enums[*id].name) => {
+                        (Ty::Enum(id), ExprKind::Member(base, n)) if matches!(self.item_at(b, base)?, Some((Item::Enum(e), _)) if e == *id) => {
                             Some(n)
                         }
                         _ => None,
@@ -1208,7 +1555,7 @@ impl<'a> Tables<'a> {
                         }
                         _ => {
                             if let ExprKind::Name(n) = &e.kind
-                                && !self.consts.contains_key(n.as_str())
+                                && !matches!(self.lookup(e.pos, n)?, Some((Item::Const(_), _)))
                             {
                                 return error(
                                     e.pos,
@@ -1333,7 +1680,8 @@ impl<'a> Tables<'a> {
                 let enum_id = self.printable(value.pos, &ty)?;
                 b.emit(Instr::Print { src, enum_id });
             }
-            ExprKind::Member(target, method) => {
+            // `module.function()` is a plain call, handled below.
+            ExprKind::Member(target, method) if self.item_at(b, callee)?.is_none() => {
                 let (_, _, pending) = self.member_call(b, e.pos, target, method, args, true)?;
                 if let Some((at, error_type)) = pending {
                     Self::route_to_catch(b, e.pos, at, &error_type)?;
@@ -1436,10 +1784,7 @@ impl<'a> Tables<'a> {
                 ..fixed(0, Ty::Record(b.self_type.unwrap_or_default()))
             },
             // `State.loading` is a value, not a place.
-            ExprKind::Member(base, name)
-                if !matches!(&base.kind, ExprKind::Name(n)
-                    if b.lookup(n).is_none() && self.enum_ids.contains_key(n.as_str())) =>
-            {
+            ExprKind::Member(base, name) if !self.names_a_container(b, base) => {
                 let mut place = self.place(b, base)?;
                 let (i, ty, weak) = self.field(e.pos, &place.ty, name, b.self_type)?;
                 // An object can be changed by whoever holds it, except `self` in a read method.
@@ -1588,14 +1933,8 @@ impl<'a> Tables<'a> {
                 } else if self.own_field(b, name) {
                     let place = self.place(b, e)?;
                     (Self::read(b, pos, &place)?, place.ty)
-                } else if let Some(value) = self.consts.get(name.as_str()).copied() {
-                    // Removed while compiling, so a constant cannot refer to itself forever.
-                    let key = self.consts.keys().copied().find(|k| *k == name);
-                    let key = key.unwrap_or_default();
-                    self.consts.remove(key);
-                    let result = self.constant_expr(b, value, expected);
-                    self.consts.insert(key, value);
-                    result?
+                } else if let Some((Item::Const(value), home)) = self.lookup(pos, name)? {
+                    self.const_value(b, value, home, expected)?
                 } else {
                     return error(
                         pos,
@@ -1707,18 +2046,32 @@ impl<'a> Tables<'a> {
                 (dst, *inner)
             }
             ExprKind::Member(base, name) => {
-                // `State.loading`
-                if let ExprKind::Name(n) = &base.kind
-                    && b.lookup(n).is_none()
-                    && let Some(id) = self.enum_ids.get(n.as_str()).copied()
-                {
+                // `State.loading` or `shapes.Color.red`
+                if let Some((Item::Enum(id), _)) = self.item_at(b, base)? {
                     let Some(c) = self.enums[id].cases.iter().position(|c| c == name) else {
-                        return error(pos, "E0213", format!("`{n}` has no case `{name}`"), None);
+                        let message = format!("`{}` has no case `{name}`", self.enums[id].name);
+                        return error(pos, "E0213", message, None);
                     };
                     if self.enums[id].with_data {
                         return Ok((self.choice(b, pos, id, c, &[])?, Ty::Enum(id)));
                     }
                     return Ok((self.constant(b, pos, Value::Case(count(c)))?, Ty::Enum(id)));
+                }
+                // `module.CONSTANT`
+                if let Some(alias) = self.path_name(b, base)
+                    && self.is_alias(&alias)
+                {
+                    return match self.item_at(b, e)? {
+                        Some((Item::Const(value), home)) => {
+                            self.const_value(b, value, home, expected)
+                        }
+                        _ => error(
+                            pos,
+                            "E0305",
+                            format!("`{alias}` has no value `{name}`"),
+                            None,
+                        ),
+                    };
                 }
                 let (obj, ty) = self.expr(b, base, None)?;
                 let (i, ty, _) = self.field(pos, &ty, name, b.self_type)?;
@@ -1803,17 +2156,33 @@ impl<'a> Tables<'a> {
         callee: &'a Expr,
         args: &'a [Arg],
     ) -> Res<(Reg, Ty, Pending)> {
-        let ExprKind::Name(name) = &callee.kind else {
-            return match &callee.kind {
+        if matches!(&callee.kind, ExprKind::Name(n) if n == "print") {
+            return error(pos, "E0208", "`print` gives no value", None);
+        }
+        match self.item_at(b, callee)? {
+            Some((Item::Record(id), _)) => self.construct(b, pos, id, args),
+            Some((Item::Function(index), _)) => self.call_function(b, pos, index, args),
+            _ => match &callee.kind {
                 ExprKind::Member(target, method) => {
                     self.member_call(b, pos, target, method, args, false)
                 }
+                ExprKind::Name(name) => {
+                    let method = b
+                        .self_type
+                        .is_some_and(|id| self.methods.contains_key(&(id, name.as_str())));
+                    error(
+                        pos,
+                        "E0221",
+                        format!("unknown function `{name}`"),
+                        method.then_some("call a method with `self.` in front"),
+                    )
+                }
                 _ => unsupported(pos, "calling this"),
-            };
-        };
-        if name == "print" {
-            return error(pos, "E0208", "`print` gives no value", None);
+            },
         }
+    }
+
+    fn require_runtime(&self, pos: Pos) -> Res<()> {
         if self.constant_context {
             return error(
                 pos,
@@ -1822,69 +2191,91 @@ impl<'a> Tables<'a> {
                 Some("use literals and constants only"),
             );
         }
-        if let Some(id) = self.record_ids.get(name.as_str()).copied() {
-            // A type with a single field may be built without naming it (record 0013).
-            let lone = self.records[id].fields.len() == 1 && args.len() == 1;
-            if !lone && args.iter().any(|a| a.name.is_none()) {
-                return error(
-                    pos,
-                    "E0216",
-                    format!("name the fields when creating `{name}`"),
-                    Some("write `field = value`"),
-                );
-            }
-            let inside = b.self_type == Some(id);
-            let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = self.records[id]
-                .fields
-                .iter()
-                .map(|f| (f.name, f.ty.clone(), f.default, f.public || inside))
-                .collect();
-            let weak: Vec<bool> = self.records[id].fields.iter().map(|f| f.weak).collect();
-            let start = self.arguments(b, pos, name, args, &wanted)?;
-            for (slot, _) in (start..).zip(&weak).filter(|(_, weak)| **weak) {
-                b.emit(Instr::Downgrade {
-                    dst: slot,
-                    src: slot,
-                });
-            }
-            let dst = Self::register(b, pos, 1)?;
-            let fields = count(wanted.len());
-            b.emit(match self.records[id].class {
-                Some(class) => Instr::New {
-                    dst,
-                    start,
-                    count: fields,
-                    class,
-                },
-                None => Instr::Pack {
-                    dst,
-                    start,
-                    count: fields,
-                    record: true,
-                },
-            });
-            return Ok((dst, Ty::Record(id), None));
-        }
-        let Some(index) = self.function_ids.get(name.as_str()).copied() else {
-            let method = b
-                .self_type
-                .is_some_and(|id| self.methods.contains_key(&(id, name.as_str())));
+        Ok(())
+    }
+
+    /// `Type(field = value)`
+    fn construct(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        id: usize,
+        args: &'a [Arg],
+    ) -> Res<(Reg, Ty, Pending)> {
+        self.require_runtime(pos)?;
+        let record = &self.records[id];
+        let (name, home) = (record.name.clone(), record.module);
+        // "A type with private fields can only be built through a public function."
+        if home != self.current && record.fields.iter().any(|f| !f.public) {
             return error(
                 pos,
-                "E0221",
-                format!("unknown function `{name}`"),
-                method.then_some("call a method with `self.` in front"),
+                "E0306",
+                format!("`{name}` has private fields"),
+                Some("call a `pub` function of its file that builds it"),
             );
-        };
+        }
+        // A type with a single field may be built without naming it (record 0013).
+        let lone = record.fields.len() == 1 && args.len() == 1;
+        if !lone && args.iter().any(|a| a.name.is_none()) {
+            return error(
+                pos,
+                "E0216",
+                format!("name the fields when creating `{name}`"),
+                Some("write `field = value`"),
+            );
+        }
+        let inside = b.self_type == Some(id);
+        let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = record
+            .fields
+            .iter()
+            .map(|f| (f.name, f.ty.clone(), f.default, f.public || inside))
+            .collect();
+        let weak: Vec<bool> = record.fields.iter().map(|f| f.weak).collect();
+        let class = record.class;
+        let start = self.arguments(b, pos, &name, home, args, &wanted)?;
+        for (slot, _) in (start..).zip(&weak).filter(|(_, weak)| **weak) {
+            b.emit(Instr::Downgrade {
+                dst: slot,
+                src: slot,
+            });
+        }
+        let dst = Self::register(b, pos, 1)?;
+        let fields = count(wanted.len());
+        b.emit(match class {
+            Some(class) => Instr::New {
+                dst,
+                start,
+                count: fields,
+                class,
+            },
+            None => Instr::Pack {
+                dst,
+                start,
+                count: fields,
+                record: true,
+            },
+        });
+        Ok((dst, Ty::Record(id), None))
+    }
+
+    fn call_function(
+        &mut self,
+        b: &mut Body,
+        pos: Pos,
+        index: usize,
+        args: &'a [Arg],
+    ) -> Res<(Reg, Ty, Pending)> {
+        self.require_runtime(pos)?;
         let signature = &self.signatures[index - 1];
         let ret = signature.ret.clone();
         let fails = signature.fails.clone();
+        let home = signature.module;
         let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = signature
             .params
             .iter()
             .map(|p| (p.name, p.ty.clone(), p.default, true))
             .collect();
-        let start = self.arguments(b, pos, name, args, &wanted)?;
+        let start = self.arguments(b, pos, "this function", home, args, &wanted)?;
         let dst = Self::register(b, pos, 1)?;
         b.line = pos.line;
         let error_reg = if fails.is_some() {
@@ -2187,14 +2578,18 @@ impl<'a> Tables<'a> {
         statement: bool,
     ) -> Res<(Reg, Ty, Pending)> {
         // `Shape.circle(2.0)`
-        if let ExprKind::Name(n) = &base.kind
-            && b.lookup(n).is_none()
-            && let Some(id) = self.enum_ids.get(n.as_str()).copied()
-        {
+        if let Some((Item::Enum(id), _)) = self.item_at(b, base)? {
             let Some(c) = self.enums[id].cases.iter().position(|c| *c == name) else {
-                return error(pos, "E0213", format!("`{n}` has no case `{name}`"), None);
+                let message = format!("`{}` has no case `{name}`", self.enums[id].name);
+                return error(pos, "E0213", message, None);
             };
             return Ok((self.choice(b, pos, id, c, args)?, Ty::Enum(id), None));
+        }
+        if let Some(alias) = self.path_name(b, base)
+            && self.is_alias(&alias)
+        {
+            let message = format!("`{alias}` has no function or type `{name}`");
+            return error(pos, "E0305", message, None);
         }
         let place = self.place(b, base)?;
         match &place.ty {
@@ -2245,7 +2640,7 @@ impl<'a> Tables<'a> {
         name: &str,
         args: &'a [Arg],
     ) -> Res<(Reg, Ty, Pending)> {
-        let type_name = self.records[id].name;
+        let type_name = &self.records[id].name;
         let Some(method) = self.methods.get(&(id, name)).copied() else {
             return error(
                 pos,
@@ -2278,6 +2673,7 @@ impl<'a> Tables<'a> {
             }
         }
         let signature = &self.signatures[method.index - 1];
+        let home = signature.module;
         let ret = signature.ret.clone();
         let fails = signature.fails.clone();
         let wanted: Vec<(&str, Ty, Option<&'a Expr>, bool)> = signature
@@ -2285,7 +2681,7 @@ impl<'a> Tables<'a> {
             .iter()
             .map(|p| (p.name, p.ty.clone(), p.default, true))
             .collect();
-        let params = self.arguments(b, pos, name, args, &wanted)?;
+        let params = self.arguments(b, pos, name, home, args, &wanted)?;
         // `self` is read after the arguments, so changes they make are not lost.
         let this = Self::read(b, pos, place)?;
         let total = count(wanted.len() + 1);
@@ -2329,6 +2725,7 @@ impl<'a> Tables<'a> {
         b: &mut Body,
         pos: Pos,
         callee: &str,
+        home: usize,
         args: &'a [Arg],
         wanted: &[(&str, Ty, Option<&'a Expr>, bool)],
     ) -> Res<Reg> {
@@ -2375,7 +2772,9 @@ impl<'a> Tables<'a> {
                 let (r, found) = self.expr(b, value, Some(ty))?;
                 (r, found, value.pos)
             } else if let Some(default) = default {
+                let outer = std::mem::replace(&mut self.current, home);
                 let (r, found) = self.constant_expr(b, default, Some(ty))?;
+                self.current = outer;
                 (r, found, default.pos)
             } else {
                 return error(pos, "E0216", format!("`{callee}` needs `{name}`"), None);

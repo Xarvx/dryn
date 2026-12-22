@@ -6,8 +6,10 @@ pub mod ast;
 mod compiler;
 mod error;
 pub mod lexer;
+mod modules;
 pub mod parser;
 
 pub use compiler::compile;
 pub use error::Diagnostic;
+pub use modules::{FileError, compile_program};
 pub use parser::parse;

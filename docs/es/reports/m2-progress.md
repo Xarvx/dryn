@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 240874cd39c2822d -->
+<!-- source: docs/reports/m2-progress.md | hash: 69bf9864ad26611a -->
 
 # Avance de M2
 
@@ -8,13 +8,13 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 119 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 125 pruebas.
 
 `dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
 ## Sin hacer
 
-El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, funciones anónimas, `import` y el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
+El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no liberados), métodos sin `self`, `Map`, funciones anónimas, la biblioteca estándar (`ui`, `files`, ...) y el verificador de bytecode. Al usar uno, el error dice que aún no está disponible.
 
 ## Límites de esta versión
 
@@ -47,4 +47,9 @@ El análisis de ciclos al compilar (`dryn run` solo avisa de los objetos no libe
 | `dryn new` | Un proyecto de consola: `dryn.toml`, `src/main.ds`, `.gitignore`; `entry = "main"` |
 | `dryn run` sin archivo | Ejecuta `src/main.ds` del proyecto de esta carpeta |
 | `dryn fmt` | Arregla espacios y líneas en blanco (una como mucho); los saltos de línea y la sangría no cambian |
+| Dónde busca `import a.b` | `a/b.ds` junto al archivo principal; los nombres coinciden exactamente, también en Windows |
+| `import a.b` sin `as` | Se usa como `a.b.nombre` |
+| Un archivo importado | Solo declaraciones |
+| Archivos que se importan entre sí | Se permite |
+| Un tipo con campos privados | Solo su propio archivo puede crearlo |
 | Funciones de hitos posteriores | `component`, `async` y similares dan el error `E0103` |

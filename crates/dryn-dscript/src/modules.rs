@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Zlib
+
+//! A program made of several files: finds what is imported and compiles it together.
+//!
+//! Reading files is left to the caller, so the library does no input or output.
+
+use std::collections::VecDeque;
+
+use dryn_vm::Program;
+
+use crate::ast::{Module, StmtKind};
+use crate::compiler::{Unit, compile_units};
+use crate::error::Diagnostic;
+use crate::parser::parse;
+
+/// Most files one program may have.
+const MAX_FILES: usize = 1024;
+
+/// An error and the module it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileError {
+    /// Dotted module name.
+    pub file: String,
+    /// What is wrong.
+    pub diagnostic: Diagnostic,
+}
+
+impl std::fmt::Display for FileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.diagnostic)
+    }
+}
+
+impl std::error::Error for FileError {}
+
+/// Compiles `entry`, named `entry_name`, and every module it imports, directly or not.
+///
+/// `load` returns the source of a module given its dotted name, or why it cannot.
+///
+/// # Errors
+///
+/// Returns the first error found, with the module it is in.
+pub fn compile_program(
+    entry_name: &str,
+    entry: Module,
+    mut load: impl FnMut(&str) -> Result<String, String>,
+) -> Result<Program, FileError> {
+    let mut files: Vec<(String, Module)> = vec![(entry_name.to_owned(), entry)];
+    let mut waiting = VecDeque::from([0]);
+    while let Some(from) = waiting.pop_front() {
+        let imports: Vec<(String, _)> = files[from]
+            .1
+            .body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                StmtKind::Import { path, .. } | StmtKind::FromImport { path, .. } => {
+                    Some((path.clone(), s.pos))
+                }
+                _ => None,
+            })
+            .collect();
+        for (path, pos) in imports {
+            if files.iter().any(|(name, _)| *name == path) {
+                continue;
+            }
+            let failed = |code, message| FileError {
+                file: files[from].0.clone(),
+                diagnostic: Diagnostic {
+                    code,
+                    pos,
+                    message,
+                    help: None,
+                },
+            };
+            if files.len() >= MAX_FILES {
+                return Err(failed("E0307", "too many files".to_owned()));
+            }
+            let source = load(&path)
+                .map_err(|why| failed("E0300", format!("cannot import `{path}`: {why}")))?;
+            let module = parse(&source).map_err(|diagnostic| FileError {
+                file: path.clone(),
+                diagnostic,
+            })?;
+            waiting.push_back(files.len());
+            files.push((path, module));
+        }
+    }
+    let units: Vec<Unit<'_>> = files
+        .iter()
+        .map(|(name, module)| Unit { name, module })
+        .collect();
+    compile_units(&units).map_err(|(index, diagnostic)| FileError {
+        file: files[index].0.clone(),
+        diagnostic,
+    })
+}

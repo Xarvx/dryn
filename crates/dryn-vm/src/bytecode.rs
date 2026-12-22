@@ -254,6 +254,8 @@ pub enum Instr {
 pub struct Function {
     /// Name, for error messages.
     pub name: String,
+    /// Index into [`Program::files`].
+    pub file: u32,
     /// Registers a frame needs; parameters come first.
     pub registers: u32,
     /// Instructions.
@@ -278,6 +280,8 @@ pub struct Program {
     pub functions: Vec<Function>,
     /// Constants.
     pub constants: Vec<Value>,
+    /// Source files, the entry one first.
+    pub files: Vec<String>,
     /// Every `ref type`.
     pub classes: Vec<Class>,
     /// Case names of each enum.

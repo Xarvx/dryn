@@ -18,6 +18,8 @@ pub const MAX_CALL_DEPTH: usize = 10_000;
 pub struct RuntimeError {
     /// Stable code such as `R0001`.
     pub code: &'static str,
+    /// Source file, as an index into `Program::files`.
+    pub file: u32,
     /// Source line.
     pub line: u32,
     /// What happened.
@@ -43,7 +45,9 @@ pub struct Leak {
     pub class: String,
     /// How many objects.
     pub count: usize,
-    /// Line that created the first of them.
+    /// File that created the first of them, as an index into `Program::files`.
+    pub file: u32,
+    /// Line that created it.
     pub line: u32,
 }
 
@@ -57,34 +61,35 @@ pub struct Report {
 /// Every object created, without keeping it alive, so the survivors can be found.
 #[derive(Default)]
 struct Objects {
-    created: Vec<(Weak<Object>, u32)>,
+    created: Vec<(Weak<Object>, (u32, u32))>,
     /// Size at which dead entries are thrown away.
     limit: usize,
 }
 
 impl Objects {
-    fn add(&mut self, object: &Rc<Object>, line: u32) {
+    fn add(&mut self, object: &Rc<Object>, at: (u32, u32)) {
         if self.created.len() >= self.limit {
             self.created.retain(|(o, _)| o.strong_count() > 0);
             self.limit = (self.created.len() * 2).max(64);
         }
-        self.created.push((Rc::downgrade(object), line));
+        self.created.push((Rc::downgrade(object), at));
     }
 
     /// Reports the survivors and breaks their cycles, so the host gets the memory back.
     fn collect(&mut self, program: &Program, dead: &Dead) -> Report {
-        let alive: Vec<(Rc<Object>, u32)> = self
+        let alive: Vec<(Rc<Object>, (u32, u32))> = self
             .created
             .drain(..)
-            .filter_map(|(o, line)| Some((o.upgrade()?, line)))
+            .filter_map(|(o, at)| Some((o.upgrade()?, at)))
             .collect();
         let mut report = Report::default();
         for (class, info) in program.classes.iter().enumerate() {
             let mut of_class = alive.iter().filter(|(o, _)| o.class as usize == class);
-            if let Some(&(_, line)) = of_class.next() {
+            if let Some(&(_, (file, line))) = of_class.next() {
                 report.leaks.push(Leak {
                     class: info.name.clone(),
                     count: 1 + of_class.count(),
+                    file,
                     line,
                 });
             }
@@ -162,6 +167,7 @@ impl Frame {
 pub fn run(program: &Program, out: &mut dyn Write) -> Result<Report, RuntimeError> {
     let main = program.functions.first().ok_or_else(|| RuntimeError {
         code: BAD,
+        file: 0,
         line: 0,
         message: "invalid bytecode".to_owned(),
     })?;
@@ -189,6 +195,7 @@ fn execute(
         for (class, fields) in released.into_iter().rev() {
             push_drop(program, frames, class, fields).map_err(|(code, message)| RuntimeError {
                 code,
+                file: 0,
                 line: 0,
                 message,
             })?;
@@ -196,18 +203,22 @@ fn execute(
         let Some(frame) = frames.last() else {
             return Ok(());
         };
-        let line = program
-            .functions
-            .get(frame.func)
-            .and_then(|f| f.lines.get(frame.pc))
-            .copied()
-            .unwrap_or(0);
+        let (file, line) = location(program, frame.func, frame.pc);
         step(program, frames, dead, objects, out).map_err(|(code, message)| RuntimeError {
             code,
+            file,
             line,
             message,
         })?;
     }
+}
+
+/// File and line of an instruction.
+fn location(program: &Program, func: usize, pc: usize) -> (u32, u32) {
+    program
+        .functions
+        .get(func)
+        .map_or((0, 0), |f| (f.file, f.lines.get(pc).copied().unwrap_or(0)))
 }
 
 fn push_drop(
@@ -365,8 +376,7 @@ fn step(
                 dead: has_drop.then(|| dead.clone()),
             };
             let object = Rc::new(object);
-            let line = function.lines.get(frame.pc - 1).copied().unwrap_or(0);
-            objects.add(&object, line);
+            objects.add(&object, location(program, frame.func, frame.pc - 1));
             frame.set(*dst, Value::Object(object))?;
         }
         Instr::Downgrade { dst, src } => {

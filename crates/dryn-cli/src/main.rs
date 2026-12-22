@@ -5,6 +5,7 @@
 mod project;
 
 use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -30,10 +31,73 @@ fn read(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-fn build(path: &str) -> Result<dryn_vm::Program, String> {
-    let src = read(path)?;
-    let module = dryn_dscript::parse(&src).map_err(|e| e.to_string())?;
-    dryn_dscript::compile(&module).map_err(|e| e.to_string())
+/// The file of module `a.b` next to the entry file: `a/b.ds`.
+fn module_path(root: &Path, module: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    path.extend(module.split('.'));
+    path.set_extension("ds");
+    path
+}
+
+/// Reads an imported module. Names must match exactly, even where the system ignores case,
+/// so that a program behaves the same everywhere.
+fn load_module(root: &Path, module: &str) -> Result<String, String> {
+    let mut dir = root.to_path_buf();
+    let mut parts = module.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let wanted = if parts.peek().is_some() {
+            part.to_owned()
+        } else {
+            format!("{part}.ds")
+        };
+        let listed = if dir.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            dir.as_path()
+        };
+        let found = std::fs::read_dir(listed)
+            .map_err(|e| e.to_string())?
+            .any(|entry| entry.is_ok_and(|e| e.file_name() == *wanted));
+        if !found {
+            return Err(format!("there is no `{}`", dir.join(&wanted).display()));
+        }
+        dir.push(wanted);
+    }
+    read(&dir.to_string_lossy())
+}
+
+/// A compiled program and the path of each of its files.
+struct Built {
+    program: dryn_vm::Program,
+    files: Vec<String>,
+}
+
+impl Built {
+    fn file(&self, index: u32) -> &str {
+        self.files.get(index as usize).map_or("?", String::as_str)
+    }
+}
+
+/// Parses and compiles a file and what it imports. The error says which file it is in.
+fn build(path: &str) -> Result<Built, String> {
+    let src = read(path).map_err(|e| format!("{path}: {e}"))?;
+    let entry = dryn_dscript::parse(&src).map_err(|e| format!("{path}: {e}"))?;
+    let file = Path::new(path);
+    let root = file.parent().unwrap_or_else(|| Path::new(""));
+    let name = file
+        .file_stem()
+        .map_or_else(|| "main".to_owned(), |s| s.to_string_lossy().into_owned());
+    let shown = |module: &str| {
+        if module == name {
+            path.to_owned()
+        } else {
+            module_path(root, module).to_string_lossy().into_owned()
+        }
+    };
+    let program = dryn_dscript::compile_program(&name, entry, |module| load_module(root, module))
+        .map_err(|e| format!("{}: {e}", shown(&e.file)))?;
+    let files = program.files.iter().map(|m| shown(m)).collect();
+    Ok(Built { program, files })
 }
 
 /// Checks syntax, names and types of each file.
@@ -43,7 +107,7 @@ fn check(paths: &[String]) -> ExitCode {
         match build(path) {
             Ok(_) => println!("{path}: ok"),
             Err(e) => {
-                eprintln!("{path}: {e}");
+                eprintln!("{e}");
                 failed = true;
             }
         }
@@ -55,9 +119,15 @@ fn check(paths: &[String]) -> ExitCode {
     }
 }
 
-fn warn_leaks(path: &str, report: &dryn_vm::Report) {
+fn warn_leaks(built: &Built, report: &dryn_vm::Report) {
     for leak in &report.leaks {
-        let dryn_vm::Leak { class, count, line } = leak;
+        let dryn_vm::Leak {
+            class,
+            count,
+            file,
+            line,
+        } = leak;
+        let path = built.file(*file);
         let what = if *count == 1 {
             "object was"
         } else {
@@ -71,19 +141,26 @@ fn warn_leaks(path: &str, report: &dryn_vm::Report) {
 }
 
 fn run(path: &str) -> ExitCode {
-    let result = build(path).and_then(|program| {
-        let mut out = std::io::stdout().lock();
-        let result = dryn_vm::run(&program, &mut out).map_err(|e| e.to_string());
-        let flushed = out.flush().map_err(|e| e.to_string());
-        flushed.and(result)
-    });
+    let built = match build(path) {
+        Ok(built) => built,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut out = std::io::stdout().lock();
+    let result = dryn_vm::run(&built.program, &mut out);
+    if let Err(e) = out.flush() {
+        eprintln!("{path}: cannot write the output: {e}");
+        return ExitCode::FAILURE;
+    }
     match result {
         Ok(report) => {
-            warn_leaks(path, &report);
+            warn_leaks(&built, &report);
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("{path}: {e}");
+            eprintln!("{}: {e}", built.file(e.file));
             ExitCode::FAILURE
         }
     }

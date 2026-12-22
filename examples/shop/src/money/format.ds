@@ -1,0 +1,11 @@
+## Turning cents into text.
+
+pub const CURRENCY = "MXN"
+
+pub fn show(cents: Int) -> Text:
+    return "{cents / 100}.{two_digits(cents % 100)} {CURRENCY}"
+
+# Private: only this file can use it.
+fn two_digits(n: Int) -> Text:
+    if n < 10: return "0{n}"
+    return "{n}"

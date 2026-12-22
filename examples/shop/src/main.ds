@@ -1,0 +1,11 @@
+## Entry point: a program split into several files.
+
+import cart
+import money.format as money
+
+var basket = cart.empty()
+basket.add(cart.Item(name = "coffee", cents = 8950))
+basket.add(cart.Item(name = "bread", cents = 2500))
+
+print(basket.summary())
+print("cheapest: {money.show(2500)}")
