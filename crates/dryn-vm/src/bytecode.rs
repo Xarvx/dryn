@@ -132,6 +132,26 @@ pub enum Instr {
         argc: u32,
         /// Where to go if the function fails.
         on_error: Option<OnError>,
+        /// Copy the callee's `self` back into `args` when it returns.
+        keep_self: bool,
+    },
+    /// Creates an object of a `ref type` from consecutive registers.
+    New {
+        /// Destination.
+        dst: Reg,
+        /// First field.
+        start: Reg,
+        /// How many.
+        count: u32,
+        /// Class index.
+        class: u32,
+    },
+    /// `dst = weak src`; `none` stays `none`.
+    Downgrade {
+        /// Destination.
+        dst: Reg,
+        /// Object.
+        src: Reg,
     },
     /// Leaves the function with an error.
     Fail {
@@ -242,6 +262,13 @@ pub struct Function {
     pub lines: Vec<u32>,
 }
 
+/// A `ref type`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Class {
+    /// Function that runs when an object is released; it receives `self` in register 0.
+    pub drop: Option<u32>,
+}
+
 /// A compiled program.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Program {
@@ -249,6 +276,8 @@ pub struct Program {
     pub functions: Vec<Function>,
     /// Constants.
     pub constants: Vec<Value>,
+    /// Every `ref type`.
+    pub classes: Vec<Class>,
     /// Case names of each enum.
     pub enums: Vec<Vec<String>>,
 }

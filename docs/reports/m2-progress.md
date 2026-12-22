@@ -6,18 +6,20 @@ Date: 2026-12-22. Status: **in progress.**
 
 - `dryn-dscript`: lexer, parser, AST with comments, type checker and compiler.
 - `dryn-vm`: register machine with copy-on-write values.
-- `dryn run <file.ds>` and `dryn check <file.ds>`. 107 tests pass.
+- `dryn run <file.ds>` and `dryn check <file.ds>`. 114 tests pass.
 
-`dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` (fields only), optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
+`dryn run` covers: `Int`, `Float`, `Bool`, `Text`, `List`, variables and constants, functions, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` and `ref type` with methods, `weak` fields, `drop`, optional values `T?` with `if let`, and errors with `fail`, `try`, `try:`/`catch` and `or`.
 
 ## Not done
 
-`ref type`, `weak`, `Map`, methods, anonymous functions, `import`, the bytecode verifier, `dryn new` and `dryn fmt`. Using one gives an error that says it is not supported.
+Cycle detection (objects that hold each other are never freed), methods without `self`, `Map`, methods, anonymous functions, `import`, the bytecode verifier, `dryn new` and `dryn fmt`. Using one gives an error that says it is not supported.
 
 ## Limits of this version
 
 - A function that returns a value needs `-> Type`; it is not inferred yet.
 - Functions do not see top-level variables, only constants.
+- A default value cannot create another `type`: `balance: Money = Money()` is rejected.
+- Calling a changing method on a value copies it first.
 
 ## Provisional choices (not in the specification)
 
@@ -35,4 +37,9 @@ Date: 2026-12-22. Status: **in progress.**
 | A failing call that nothing handles | Compile error |
 | `try` at the top level | The program stops with `unhandled error: <message>` |
 | One `try:` block | Catches a single error type |
+| Methods inside a type | Fields go bare; other methods need `self.` |
+| `let` holding an object | Its fields can change; the name cannot be reassigned |
+| `self` method of a `ref type` | Cannot change its own fields |
+| `weak` | Only as a field of a `type` or `ref type` |
+| Program stopped by an error | No more `drop` blocks run |
 | Features of later milestones | `component`, `async` and the like give error `E0103` |

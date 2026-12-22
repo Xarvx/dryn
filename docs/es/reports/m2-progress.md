@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m2-progress.md | hash: 6d5752290ea5d9af -->
+<!-- source: docs/reports/m2-progress.md | hash: 903193b7c8379802 -->
 
 # Avance de M2
 
@@ -8,18 +8,20 @@ Fecha: 2026-12-22. Estado: **en curso.**
 
 - `dryn-dscript`: lexer, parser, AST con comentarios, comprobador de tipos y compilador.
 - `dryn-vm`: máquina de registros con valores de copia al escribir.
-- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 107 pruebas.
+- `dryn run <archivo.ds>` y `dryn check <archivo.ds>`. Pasan 114 pruebas.
 
-`dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` (solo campos), valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
+`dryn run` cubre: `Int`, `Float`, `Bool`, `Text`, `List`, variables y constantes, funciones, `if`, `while`, `for`, `match`, `enum`, `choice`, `type` y `ref type` con métodos, campos `weak`, `drop`, valores opcionales `T?` con `if let`, y errores con `fail`, `try`, `try:`/`catch` y `or`.
 
 ## Sin hacer
 
-`ref type`, `weak`, `Map`, métodos, funciones anónimas, `import`, el verificador de bytecode, `dryn new` y `dryn fmt`. Al usar uno, el error dice que aún no está disponible.
+La detección de ciclos (los objetos que se sujetan entre sí no se liberan), métodos sin `self`, `Map`, métodos, funciones anónimas, `import`, el verificador de bytecode, `dryn new` y `dryn fmt`. Al usar uno, el error dice que aún no está disponible.
 
 ## Límites de esta versión
 
 - Una función que devuelve un valor necesita `-> Tipo`; todavía no se infiere.
 - Las funciones no ven las variables de nivel superior, solo las constantes.
+- Un valor por defecto no puede crear otro `type`: `balance: Money = Money()` se rechaza.
+- Llamar a un método que modifica un valor primero lo copia.
 
 ## Elecciones provisionales (no están en la especificación)
 
@@ -37,4 +39,9 @@ Fecha: 2026-12-22. Estado: **en curso.**
 | Una llamada que puede fallar y nadie atiende | Error de compilación |
 | `try` en el nivel superior | El programa se detiene con `unhandled error: <mensaje>` |
 | Un bloque `try:` | Atrapa un solo tipo de error |
+| Métodos dentro de un tipo | Los campos van sin prefijo; otros métodos necesitan `self.` |
+| `let` con un objeto | Sus campos pueden cambiar; el nombre no se puede reasignar |
+| Método con `self` en un `ref type` | No puede cambiar sus propios campos |
+| `weak` | Solo como campo de un `type` o `ref type` |
+| Programa detenido por un error | No se ejecutan más bloques `drop` |
 | Funciones de hitos posteriores | `component`, `async` y similares dan el error `E0103` |

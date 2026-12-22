@@ -134,11 +134,7 @@ fn defaults_must_be_constant() {
 
 #[test]
 fn unfinished_features_say_so() {
-    for src in [
-        "ref type A:\n    x = 1\n",
-        "let m = {\"a\": 1}\n",
-        "import ui\n",
-    ] {
+    for src in ["let m = {\"a\": 1}\n", "import ui\n"] {
         fails(src, "E0200");
     }
 }
@@ -166,7 +162,7 @@ fn list_length() {
         "var l: List[Int] = []\nprint(l.len())\nfor i in 0..3: l.push(i)\nprint(\"{l.len()} {l[l.len() - 1]} {[[1, 2]][0].len()}\")\n",
         "0|3 2 2",
     );
-    fails("let t = \"ab\"\nprint(t.len())\n", "E0203");
+    fails("let t = \"ab\"\nprint(t.len())\n", "E0218");
     fails("print([1].len(2))\n", "E0216");
 }
 
@@ -268,4 +264,133 @@ fn a_single_field_needs_no_name() {
         "E0216",
     );
     fails("type S:\n    secret = 0\nlet s = S(1)\n", "E0219");
+}
+
+const COUNTER: &str = "type Counter:\n    pub n = 0\n    pub fn get(self) -> Int:\n        return n\n    pub fn add(mut self, x: Int):\n        n += x\n    pub fn twice(mut self):\n        self.add(1)\n        self.add(1)\n";
+
+#[test]
+fn methods_on_values() {
+    prints(
+        &format!(
+            "{COUNTER}var a = Counter()\nvar b = a\na.add(5)\na.twice()\nprint(\"{{a.get()}} {{b.n}}\")\n"
+        ),
+        "7 0",
+    );
+    prints(
+        &format!(
+            "{COUNTER}var l = [Counter(), Counter(n = 10)]\nl[1].add(l[1].get())\nprint(\"{{l[0].n}} {{l[1].n}}\")\n"
+        ),
+        "0 20",
+    );
+    fails(&format!("{COUNTER}let a = Counter()\na.add(1)\n"), "E0220");
+    fails(
+        &format!("{COUNTER}var a = Counter()\nfor c in [a]:\n    c.add(1)\n"),
+        "E0220",
+    );
+    fails(
+        "type T:\n    pub x = 0\n    fn f(self):\n        x = 1\n",
+        "E0220",
+    );
+    fails(
+        "type T:\n    fn f(self):\n        print(1)\nT().f()\n",
+        "E0219",
+    );
+    fails(
+        "type T:\n    x = 0\n    fn f(self):\n        g()\n    fn g(self):\n        print(1)\n",
+        "E0221",
+    );
+}
+
+#[test]
+fn private_fields_work_inside_the_type() {
+    prints(
+        "type Balance:\n    amount = 0\n    pub fn add(mut self, n: Int):\n        amount += n\n    pub fn same(self, other: Balance) -> Bool:\n        return amount == other.amount\n    pub fn show(self) -> Text:\n        return \"{amount}\"\nvar b = Balance()\nb.add(3)\nprint(\"{b.show()} {b.same(Balance())}\")\n",
+        "3 false",
+    );
+}
+
+#[test]
+fn ref_types_are_shared() {
+    let conn = "ref type Conn:\n    pub hits = 0\n    pub fn hit(mut self):\n        hits += 1\n    pub fn me(self) -> Conn:\n        return self\n";
+    prints(
+        &format!(
+            "{conn}fn poke(c: Conn):\n    c.hit()\nlet a = Conn()\nlet b = a\npoke(a)\nb.hits += 10\nb.me().hit()\nprint(\"{{a.hits}} {{a == b}} {{a == Conn(hits = 12)}}\")\n"
+        ),
+        "12 true false",
+    );
+    prints(
+        &format!(
+            "{conn}var l = [Conn()]\nfor c in l:\n    c.hit()\n    c.hits += 1\nprint(l[0].hits)\n"
+        ),
+        "2",
+    );
+    // An object that holds itself can still be changed through the loop.
+    prints(
+        "ref type N:\n    pub v = 0\n    pub next: N? = none\nvar a = N()\na.next = a\nif let n = a.next:\n    if let m = n.next:\n        m.v = 4\nprint(a.v)\n",
+        "4",
+    );
+    fails(&format!("{conn}print(Conn())\n"), "E0217");
+    fails(
+        "ref type T:\n    pub x = 0\n    pub fn f(self):\n        x = 1\n",
+        "E0220",
+    );
+}
+
+const NODE: &str = "ref type Node:\n    pub name: Text\n    pub children: List[Node] = []\n    pub parent: weak Node? = none\n    drop:\n        print(\"drop {name}\")\n";
+
+#[test]
+fn drop_runs_at_an_exact_point() {
+    prints(
+        &format!(
+            "{NODE}fn f():\n    let a = Node(name = \"a\")\n    print(\"in\")\nf()\nprint(\"out\")\n"
+        ),
+        "in|drop a|out",
+    );
+    prints(
+        &format!(
+            "{NODE}if true:\n    let a = Node(name = \"a\")\n    print(\"in\")\nprint(\"out\")\n"
+        ),
+        "in|drop a|out",
+    );
+    prints(
+        &format!(
+            "{NODE}var a = Node(name = \"a\")\nlet keep = a\na = Node(name = \"b\")\nprint(\"still\")\n"
+        ),
+        "still|drop b|drop a",
+    );
+}
+
+#[test]
+fn weak_does_not_keep_alive() {
+    prints(
+        &format!(
+            "{NODE}fn who(n: Node) -> Text:\n    if let p = n.parent:\n        return p.name\n    return \"-\"\nlet child = Node(name = \"c\")\nif true:\n    let root = Node(name = \"r\")\n    child.parent = root\n    root.children.push(child)\n    print(who(child))\nprint(who(child))\n"
+        ),
+        "r|drop r|-|drop c",
+    );
+    fails(
+        "type V:\n    x = 0\nref type T:\n    w: weak V? = none\n",
+        "E0231",
+    );
+}
+
+#[test]
+fn drop_releases_long_chains_in_order() {
+    prints(
+        "ref type L:\n    pub i: Int\n    pub next: L? = none\n    drop:\n        if i % 25000 == 0: print(i)\nif true:\n    var head: L? = none\n    for i in 0..100000:\n        head = L(i = i, next = head)\nprint(\"end\")\n",
+        "75000|50000|25000|0|end",
+    );
+    // The same without `drop` must not overflow either.
+    prints(
+        "ref type L:\n    pub next: L? = none\nvar head: L? = none\nfor i in 0..300000:\n    head = L(next = head)\nhead = none\nprint(1)\n",
+        "1",
+    );
+}
+
+#[test]
+fn a_failing_method_on_an_object_keeps_its_changes() {
+    prints(
+        "ref type A:\n    pub n = 0\n    pub fn bad(mut self) fails Text:\n        n += 1\n        fail \"no\"\nlet a = A()\ntry:\n    a.bad()\ncatch e:\n    print(\"{e} {a.n}\")\n",
+        "no 1",
+    );
 }

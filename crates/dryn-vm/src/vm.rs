@@ -2,11 +2,13 @@
 
 //! The interpreter loop.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::io::Write;
 use std::rc::Rc;
 
-use crate::{BinOp, Function, Instr, Items, OnError, Program, Reg, Step, Value};
+use crate::value::Dead;
+use crate::{BinOp, Function, Instr, Items, Object, OnError, Program, Reg, Step, Value};
 
 /// Deepest chain of calls before the program stops.
 pub const MAX_CALL_DEPTH: usize = 10_000;
@@ -50,6 +52,10 @@ struct Frame {
     dst: Reg,
     /// Where the caller continues if this function fails.
     on_error: Option<OnError>,
+    /// Caller register that receives `self` back.
+    keep_self: Option<Reg>,
+    /// Set for `drop`, whose result nobody waits for.
+    discard: bool,
 }
 
 impl Frame {
@@ -87,20 +93,69 @@ pub fn run(program: &Program, out: &mut dyn Write) -> Result<(), RuntimeError> {
         line: 0,
         message: "invalid bytecode".to_owned(),
     })?;
+    let dead: Dead = Rc::default();
     let mut frames = vec![new_frame(main, 0, 0)];
-    while let Some(frame) = frames.last() {
+    let result = execute(program, &mut frames, &dead, out);
+    // A program stopped by an error runs no more `drop` blocks.
+    drop(frames);
+    dead.borrow_mut().clear();
+    result
+}
+
+fn execute(
+    program: &Program,
+    frames: &mut Vec<Frame>,
+    dead: &Dead,
+    out: &mut dyn Write,
+) -> Result<(), RuntimeError> {
+    loop {
+        // Run `drop` for what the last instruction released, first released first.
+        let released = std::mem::take(&mut *dead.borrow_mut());
+        for (class, fields) in released.into_iter().rev() {
+            push_drop(program, frames, class, fields).map_err(|(code, message)| RuntimeError {
+                code,
+                line: 0,
+                message,
+            })?;
+        }
+        let Some(frame) = frames.last() else {
+            return Ok(());
+        };
         let line = program
             .functions
             .get(frame.func)
             .and_then(|f| f.lines.get(frame.pc))
             .copied()
             .unwrap_or(0);
-        step(program, &mut frames, out).map_err(|(code, message)| RuntimeError {
+        step(program, frames, dead, out).map_err(|(code, message)| RuntimeError {
             code,
             line,
             message,
         })?;
     }
+}
+
+fn push_drop(
+    program: &Program,
+    frames: &mut Vec<Frame>,
+    class: u32,
+    fields: Vec<Value>,
+) -> Result<(), Failure> {
+    let index = program
+        .classes
+        .get(class as usize)
+        .and_then(|c| c.drop)
+        .ok_or_else(bad)? as usize;
+    let function = program.functions.get(index).ok_or_else(bad)?;
+    let mut frame = new_frame(function, index, 0);
+    frame.discard = true;
+    let object = Object {
+        class,
+        fields: RefCell::new(fields),
+        dead: None,
+    };
+    frame.set(0, Value::Object(Rc::new(object)))?;
+    frames.push(frame);
     Ok(())
 }
 
@@ -111,12 +166,19 @@ fn new_frame(f: &Function, index: usize, dst: Reg) -> Frame {
         regs: vec![Value::Unit; f.registers as usize],
         dst,
         on_error: None,
+        keep_self: None,
+        discard: false,
     }
 }
 
 // One `match` arm per construct reads better than many small functions.
 #[allow(clippy::too_many_lines)]
-fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Result<(), Failure> {
+fn step(
+    program: &Program,
+    frames: &mut Vec<Frame>,
+    dead: &Dead,
+    out: &mut dyn Write,
+) -> Result<(), Failure> {
     let depth = frames.len();
     let frame = frames.last_mut().ok_or_else(bad)?;
     let function = program.functions.get(frame.func).ok_or_else(bad)?;
@@ -172,6 +234,7 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
             args,
             argc,
             on_error,
+            keep_self,
         } => {
             if depth >= MAX_CALL_DEPTH {
                 return Err(("R0004", "too many nested calls".to_owned()));
@@ -184,18 +247,56 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
                 next.set(i, v)?;
             }
             next.on_error = *on_error;
+            next.keep_self = keep_self.then_some(*args);
             frames.push(next);
         }
         Instr::Return { src } => {
+            let keep_self = frame.keep_self;
             let value = match src {
+                // `self` may be the result and also has to go back to the caller.
+                Some(r) if keep_self.is_some() => frame.get(*r)?.clone(),
                 Some(r) => frame.take(*r)?,
                 None => Value::Unit,
             };
-            let dst = frame.dst;
+            let this = match keep_self {
+                Some(_) => Some(frame.take(0)?),
+                None => None,
+            };
+            let (dst, discard) = (frame.dst, frame.discard);
             frames.pop();
-            if let Some(caller) = frames.last_mut() {
+            if !discard && let Some(caller) = frames.last_mut() {
+                if let (Some(r), Some(this)) = (keep_self, this) {
+                    caller.set(r, this)?;
+                }
                 caller.set(dst, value)?;
             }
+        }
+        Instr::New {
+            dst,
+            start,
+            count,
+            class,
+        } => {
+            let has_drop = program
+                .classes
+                .get(*class as usize)
+                .ok_or_else(bad)?
+                .drop
+                .is_some();
+            let object = Object {
+                class: *class,
+                fields: RefCell::new(frame.range(*start, *count)?.to_vec()),
+                dead: has_drop.then(|| dead.clone()),
+            };
+            frame.set(*dst, Value::Object(Rc::new(object)))?;
+        }
+        Instr::Downgrade { dst, src } => {
+            let v = match frame.get(*src)? {
+                Value::Object(rc) => Value::Weak(Rc::downgrade(rc)),
+                Value::Unit => Value::Unit,
+                _ => return Err(bad()),
+            };
+            frame.set(*dst, v)?;
         }
         Instr::Fail { src } => {
             let value = frame.take(*src)?;
@@ -244,7 +345,8 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
             frame.set(*dst, Value::Text(text.into()))?;
         }
         Instr::Get { dst, obj, step } => {
-            let v = child(frame, frame.get(*obj)?, *step)?.clone();
+            let at = place(frame, frame.get(*obj)?, *step)?;
+            let v = child(frame.get(*obj)?, at)?;
             frame.set(*dst, v)?;
         }
         Instr::Len { dst, list } => {
@@ -264,10 +366,10 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
         }
         Instr::Set { root, path, src } => {
             let new = frame.get(*src)?.clone();
-            modify(frame, *root, path, |slot| {
-                *slot = new;
-                Ok(())
-            })?;
+            // The old value is released here, once nothing is borrowed.
+            drop(modify(frame, *root, path, |slot| {
+                Ok(std::mem::replace(slot, new))
+            })?);
         }
         Instr::Push { root, path, src } => {
             let new = frame.get(*src)?.clone();
@@ -276,7 +378,7 @@ fn step(program: &Program, frames: &mut Vec<Frame>, out: &mut dyn Write) -> Resu
                     return Err(bad());
                 };
                 Rc::make_mut(rc).0.push(new);
-                Ok(())
+                Ok(Value::Unit)
             })?;
         }
         Instr::Print { src, enum_id } => {
@@ -304,46 +406,76 @@ fn position(frame: &Frame, index: Reg, len: usize) -> Result<usize, Failure> {
         })
 }
 
-fn child<'v>(frame: &Frame, value: &'v Value, step: Step) -> Result<&'v Value, Failure> {
+/// Position that `step` means inside `value`.
+fn place(frame: &Frame, value: &Value, step: Step) -> Result<usize, Failure> {
     match (value, step) {
-        (Value::Record(items), Step::Field(i)) => items.0.get(i as usize).ok_or_else(bad),
-        (Value::List(items), Step::Index(r)) => {
-            let at = position(frame, r, items.0.len())?;
-            items.0.get(at).ok_or_else(bad)
-        }
+        (Value::List(items), Step::Index(r)) => position(frame, r, items.0.len()),
+        (Value::Record(_) | Value::Object(_), Step::Field(i)) => Ok(i as usize),
         _ => Err(bad()),
     }
 }
 
-/// Walks `path` from a register, cloning shared data, and applies `change` at the end.
-fn modify(
-    frame: &mut Frame,
-    root: Reg,
-    path: &[Step],
-    change: impl FnOnce(&mut Value) -> Result<(), Failure>,
-) -> Result<(), Failure> {
-    // Indexes live in registers, so resolve them before borrowing the root mutably.
-    let mut positions = Vec::with_capacity(path.len());
-    let mut cursor = frame.get(root)?;
-    for step in path {
-        let at = match (cursor, *step) {
-            (Value::List(items), Step::Index(r)) => position(frame, r, items.0.len())?,
-            (_, Step::Field(i)) => i as usize,
-            _ => return Err(bad()),
-        };
-        positions.push(at);
-        cursor = child(frame, cursor, *step)?;
-    }
-    let mut slot = frame.regs.get_mut(root as usize).ok_or_else(bad)?;
-    for at in positions {
+/// A copy of what is at `at`. A `weak` reference reads as the object, or `none`.
+fn child(value: &Value, at: usize) -> Result<Value, Failure> {
+    let found = match value {
+        Value::List(items) | Value::Record(items) => items.0.get(at).cloned(),
+        Value::Object(object) => object
+            .fields
+            .try_borrow()
+            .map_err(|_| bad())?
+            .get(at)
+            .cloned(),
+        _ => None,
+    };
+    Ok(match found.ok_or_else(bad)? {
+        Value::Weak(weak) => weak.upgrade().map_or(Value::Unit, Value::Object),
+        other => other,
+    })
+}
+
+fn descend<'v>(mut slot: &'v mut Value, path: &[usize]) -> Result<&'v mut Value, Failure> {
+    for at in path {
         slot = match slot {
             Value::List(rc) | Value::Record(rc) => {
-                Rc::make_mut(rc).0.get_mut(at).ok_or_else(bad)?
+                Rc::make_mut(rc).0.get_mut(*at).ok_or_else(bad)?
             }
             _ => return Err(bad()),
         };
     }
-    change(slot)
+    Ok(slot)
+}
+
+/// Walks `path` from a register and applies `change` at the end. Lists and records on the way
+/// are copied if shared; an object is changed in place, for everyone who holds it.
+fn modify(
+    frame: &mut Frame,
+    root: Reg,
+    path: &[Step],
+    change: impl FnOnce(&mut Value) -> Result<Value, Failure>,
+) -> Result<Value, Failure> {
+    // Look first: indexes live in registers, and the last object on the way owns the change.
+    let mut positions = Vec::with_capacity(path.len());
+    let mut object = None;
+    let mut cursor = frame.get(root)?.clone();
+    for (i, step) in path.iter().enumerate() {
+        if let Value::Object(o) = &cursor {
+            object = Some((Rc::clone(o), i));
+        }
+        let at = place(frame, &cursor, *step)?;
+        positions.push(at);
+        if i + 1 < path.len() {
+            cursor = child(&cursor, at)?;
+        }
+    }
+    drop(cursor);
+    if let Some((object, i)) = object {
+        let mut fields = object.fields.try_borrow_mut().map_err(|_| bad())?;
+        let first = fields.get_mut(positions[i]).ok_or_else(bad)?;
+        change(descend(first, &positions[i + 1..])?)
+    } else {
+        let first = frame.regs.get_mut(root as usize).ok_or_else(bad)?;
+        change(descend(first, &positions)?)
+    }
 }
 
 fn show(
@@ -362,7 +494,9 @@ fn show(
             let names = enum_id.and_then(|e| program.enums.get(e as usize));
             out.push_str(names.and_then(|n| n.get(*c as usize)).ok_or_else(bad)?);
         }
-        Value::Unit | Value::List(_) | Value::Record(_) => return Err(bad()),
+        Value::Unit | Value::List(_) | Value::Record(_) | Value::Object(_) | Value::Weak(_) => {
+            return Err(bad());
+        }
     }
     Ok(())
 }

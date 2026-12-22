@@ -1,0 +1,40 @@
+## Methods, shared objects, weak references and `drop`.
+
+type Money:
+    cents = 0
+
+    pub fn add(mut self, amount: Int):
+        cents += amount
+
+    pub fn show(self) -> Text:
+        return "{cents / 100}.{cents % 100 / 10}{cents % 10}"
+
+ref type Account:
+    pub owner: Text
+    pub balance: Money
+
+    pub fn deposit(mut self, cents: Int):
+        balance.add(cents)
+
+    drop:
+        print("closing the account of {owner}")
+
+ref type Card:
+    pub holder: weak Account? = none
+
+    pub fn describe(self) -> Text:
+        if let account = holder:
+            return "card of {account.owner}"
+        return "card without account"
+
+let card = Card()
+
+fn session(card: Card):
+    let account = Account(owner = "Ana", balance = Money())
+    let same = account
+    card.holder = account
+    same.deposit(1205)
+    print("{card.describe()}: {account.balance.show()}")
+
+session(card)
+print(card.describe())
