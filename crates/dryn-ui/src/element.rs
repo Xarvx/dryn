@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Zlib
 
-//! What the app describes: a tree of texts, buttons, rows and columns. Sizes are logical
-//! pixels.
+//! What the app describes: a tree of texts, buttons, text fields, rows and columns. Sizes
+//! are logical pixels.
+
+use std::fmt;
+use std::rc::Rc;
 
 use dryn_layout::{Align, Axis, Edges, Style};
 use dryn_render::Color;
@@ -9,14 +12,25 @@ use dryn_render::Color;
 pub(crate) const INK: Color = Color::rgb(17, 24, 39);
 pub(crate) const ACCENT: Color = Color::rgb(37, 99, 235);
 
+/// Makes the message of a field from its new text.
+#[derive(Clone)]
+pub(crate) struct Change<M>(pub(crate) Rc<dyn Fn(&str) -> M>);
+
+impl<M> fmt::Debug for Change<M> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Change")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) enum Kind<M> {
     Text(String),
     Button { label: String, message: M },
+    Field { value: String, change: Change<M> },
     Group(Vec<Element<M>>),
 }
 
-/// One widget. `M` is the message a button sends.
+/// One widget. `M` is the message a widget sends.
 #[derive(Debug, Clone)]
 pub struct Element<M> {
     pub(crate) kind: Kind<M>,
@@ -64,6 +78,29 @@ pub fn button<M>(label: impl Into<String>, message: M) -> Element<M> {
     button.color = Color::rgb(255, 255, 255);
     button.background = Some((ACCENT, 8.0));
     button
+}
+
+/// A line of text to edit. It always shows `value`: `change` makes the message with the text
+/// after each edit, and the app decides whether to keep it.
+pub fn text_field<M>(value: impl Into<String>, change: impl Fn(&str) -> M + 'static) -> Element<M> {
+    let style = Style {
+        padding: Edges {
+            start: 12.0,
+            end: 12.0,
+            top: 8.0,
+            bottom: 8.0,
+        },
+        ..Style::default()
+    };
+    let mut field = element(
+        Kind::Field {
+            value: value.into(),
+            change: Change(Rc::new(change)),
+        },
+        style,
+    );
+    field.background = Some((Color::rgb(255, 255, 255), 6.0));
+    field
 }
 
 fn group<M>(axis: Axis, children: impl IntoIterator<Item = Element<M>>) -> Element<M> {

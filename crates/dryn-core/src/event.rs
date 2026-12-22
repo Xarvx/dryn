@@ -15,8 +15,25 @@ pub enum Key {
     Space,
 }
 
+/// A place in a text to go to, or to erase up to, from the cursor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// The character before.
+    Left,
+    /// The character after.
+    Right,
+    /// The start of this word, or of the one before.
+    WordLeft,
+    /// The start of the next word.
+    WordRight,
+    /// The start of the text.
+    Start,
+    /// The end of the text.
+    End,
+}
+
 /// Something the user did.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// The pointer is at a place in the window.
     PointerMoved {
@@ -33,4 +50,34 @@ pub enum Event {
     PointerReleased,
     /// A key went down.
     Key(Key),
+    /// Text was typed, or an input method finished composing it.
+    Text(String),
+    /// An input method is composing text that is not final. Empty text ends it.
+    Compose {
+        /// What it shows.
+        text: String,
+        /// The part it is converting, in bytes; empty if it is only its cursor.
+        part: Option<(usize, usize)>,
+    },
+    /// Move the text cursor.
+    Caret {
+        /// Where to.
+        to: Move,
+        /// Select what it passes over.
+        select: bool,
+    },
+    /// Erase the selected text or, if there is none, up to a place.
+    Erase(Move),
+    /// Select the whole text.
+    SelectAll,
+    /// Copy the selected text.
+    Copy,
+    /// Copy the selected text and erase it.
+    Cut,
+    /// Put this text from the clipboard at the cursor.
+    Paste(String),
+    /// Undo the last change of the text.
+    Undo,
+    /// Do again what was undone.
+    Redo,
 }

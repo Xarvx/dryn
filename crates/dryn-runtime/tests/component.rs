@@ -5,7 +5,7 @@
 // Tests fail by panicking.
 #![allow(clippy::unwrap_used)]
 
-use dryn_core::{Event, Key};
+use dryn_core::{Event, Key, Move};
 use dryn_dscript::{compile, compile_program, parse, to_source};
 use dryn_platform::App;
 use dryn_runtime::ProgramApp;
@@ -482,4 +482,84 @@ fn mistakes_with_events_have_codes() {
     // Neither word is reserved.
     let src = "var emit = 1\nlet event = emit\nemit = event + 1\nprint(emit)\n";
     assert!(compile(&parse(src).unwrap()).is_ok());
+}
+
+/// Writes in the field with the keyboard, letter by letter.
+fn write(app: &mut ProgramApp<'_>, text: &str) {
+    for letter in text.chars() {
+        app.event(Event::Text(letter.to_string()));
+    }
+    app.draw(600, 400, 1.0);
+}
+
+#[test]
+fn a_field_edits_a_state() {
+    let mut out = Vec::new();
+    let mut app = start(include_str!("../../../examples/tasks.ds"), &mut out);
+    app.event(Event::Key(Key::Tab));
+    write(&mut app, "Comprar pan");
+    let value = |app: &ProgramApp<'_>| app.semantics().iter().find_map(|s| s.value.clone());
+    assert_eq!(value(&app).as_deref(), Some("Comprar pan"));
+    assert!(app.text_cursor().is_some());
+    click(&mut app, "Agregar");
+    assert_eq!(value(&app).as_deref(), Some(""));
+    assert!(names(&app).contains(&"Comprar pan".to_owned()));
+    // An empty task is not added.
+    let count = names(&app).len();
+    click(&mut app, "Agregar");
+    assert_eq!(names(&app).len(), count);
+    assert_eq!(app.finish().unwrap().leaks, []);
+}
+
+#[test]
+fn each_field_of_a_loop_knows_which_one_it_is() {
+    let src = "pub component C:
+    state names = [\"a\", \"b\"]
+    state fixed = \"x\"
+    view:
+        Column:
+            for i in 0..names.len():
+                TextField value = names[i] lang = \"es\":
+                    on change new: names[i] = new
+            TextField value = fixed
+            TextField value = fixed:
+                on change:
+                    print(\"changed\")
+";
+    let mut out = Vec::new();
+    let mut app = start(src, &mut out);
+    for text in ["", "B", "y", "z"] {
+        app.event(Event::Key(Key::Tab));
+        app.event(Event::Caret {
+            to: Move::End,
+            select: false,
+        });
+        write(&mut app, text);
+    }
+    let values: Vec<_> = app.semantics().iter().map(|s| s.value.clone()).collect();
+    // The last two do not change their state, so they keep showing it.
+    assert_eq!(values, ["a", "bB", "x", "x"].map(|v| Some(v.to_owned())));
+    app.finish().unwrap();
+    assert_eq!(out, b"changed\n");
+}
+
+#[test]
+fn mistakes_with_fields_have_codes() {
+    for (view, expected) in [
+        ("TextField value = s:\n    on change v: s = v", "none"),
+        ("TextField", "E0401"),
+        ("TextField s", "E0401"),
+        ("TextField value = 1", "E0203"),
+        ("Button \"a\" value = s", "E0401"),
+        ("TextField value = s:\n    on click: print(1)", "E0402"),
+        ("Button \"a\":\n    on change v: print(v)", "E0402"),
+        ("TextField value = s:\n    Text s", "E0401"),
+        ("TextField value = s:\n    on change v: n = v", "E0203"),
+    ] {
+        assert_eq!(
+            code(&component("state s = \"\"\nstate n = 0\n", view)),
+            expected,
+            "{view}"
+        );
+    }
 }

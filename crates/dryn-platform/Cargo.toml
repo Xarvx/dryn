@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 dryn-core = { path = "../dryn-core", version = "0.0.0" }
 dryn-render = { path = "../dryn-render", version = "0.0.0" }
+arboard = { version = "3.7", default-features = false }
 softbuffer = "0.4"
 thiserror = "2.0"
 winit = "0.30"

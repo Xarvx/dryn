@@ -170,6 +170,14 @@ fn other(): print(1)
     };
     rejected(&change(function(&good, "other"), 0), "bad event handler");
     rejected(&change(99, 1), "unknown function");
+    // A function that would not receive the value of the event.
+    let mut p = good.clone();
+    for i in p.functions.iter_mut().flat_map(|f| &mut f.code) {
+        if let Instr::Handler { event, .. } = i {
+            *event = dryn_vm::Trigger::Change;
+        }
+    }
+    rejected(&p, "wrong number of arguments");
 
     // Widgets outside a view, and one that is never opened.
     for instr in [

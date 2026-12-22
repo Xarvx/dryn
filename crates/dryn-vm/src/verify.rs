@@ -151,14 +151,18 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
             "unknown enum",
         )
     };
-    let handler = |func: u32, args: Reg, argc: u32| {
+    let handler = |func: u32, args: Reg, argc: u32, values: u32| {
         span(args, argc)?;
         let handler = program
             .functions
             .get(func as usize)
             .filter(|_| func != 0)
             .ok_or("unknown function")?;
-        ensure(handler.params == argc, "wrong number of arguments")?;
+        let expected = argc.checked_add(values);
+        ensure(
+            Some(handler.params) == expected,
+            "wrong number of arguments",
+        )?;
         ensure(
             !handler.fails
                 && !handler.drops
@@ -297,8 +301,11 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
         Instr::Open { .. } | Instr::Close => Ok(()),
         Instr::Property { src, .. } => reg(*src),
         Instr::Handler {
-            func, args, argc, ..
-        } => handler(*func, *args, *argc),
+            event,
+            func,
+            args,
+            argc,
+        } => handler(*func, *args, *argc, event.values()),
         Instr::Child {
             component,
             args,
@@ -315,7 +322,7 @@ fn instruction(program: &Program, f: &Function, instr: &Instr) -> Check {
             ensure(f.method_of.is_some(), "a component outside a view")?;
             listeners.iter().try_for_each(|l| {
                 ensure(l.event < c.events, "unknown event")?;
-                handler(l.func, l.args, l.argc)
+                handler(l.func, l.args, l.argc, 0)
             })
         }
         // An event nobody listens to is ignored, so its number needs no check.

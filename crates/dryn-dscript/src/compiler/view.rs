@@ -16,22 +16,8 @@ use crate::ast::{
 
 /// Widgets of the design (section 11 of `docs/render-spec.md`) that arrive later.
 const LATER_WIDGETS: &[&str] = &[
-    "Image",
-    "Icon",
-    "TextField",
-    "TextArea",
-    "Checkbox",
-    "Switch",
-    "Slider",
-    "Radio",
-    "Stack",
-    "Scroll",
-    "Spacer",
-    "Box",
-    "Grid",
-    "Wrap",
-    "List",
-    "Spinner",
+    "Image", "Icon", "TextArea", "Checkbox", "Switch", "Slider", "Radio", "Stack", "Scroll",
+    "Spacer", "Box", "Grid", "Wrap", "List", "Spinner",
 ];
 
 /// Properties of the design (sections 6 and 7 of `docs/render-spec.md`) that arrive later.
@@ -64,6 +50,7 @@ enum Accepts {
 fn property(widget: Widget, name: &str) -> Option<(Property, Accepts)> {
     let group = matches!(widget, Widget::Row | Widget::Column);
     Some(match name {
+        "value" if widget == Widget::TextField => (Property::Value, Accepts::Text),
         "padding" => (Property::Padding, Accepts::Number),
         "width" => (Property::Width, Accepts::Number),
         "height" => (Property::Height, Accepts::Number),
@@ -269,6 +256,7 @@ impl<'a> Tables<'a> {
         let widget = match name {
             "Text" => Widget::Text,
             "Button" => Widget::Button,
+            "TextField" => Widget::TextField,
             "Row" => Widget::Row,
             "Column" => Widget::Column,
             _ if LATER_WIDGETS.contains(&name) => {
@@ -283,13 +271,22 @@ impl<'a> Tables<'a> {
         };
         let group = matches!(widget, Widget::Row | Widget::Column);
         b.emit(Instr::Open { widget });
+        let field = widget == Widget::TextField;
         match value {
+            Some(value) if field => {
+                let message = "`TextField` takes its text by name";
+                return error(value.pos, "E0401", message, Some("write `value = text`"));
+            }
+            None if field && !properties.iter().any(|p| p.name == "value") => {
+                let message = "`TextField` needs the text it edits";
+                return error(pos, "E0401", message, Some("write `value = text`"));
+            }
             Some(value) if group => {
                 let message = format!("`{name}` takes no text");
                 return error(value.pos, "E0401", message, Some("put a `Text` inside"));
             }
             Some(value) => self.text_property(b, value, Property::Value)?,
-            None if group => {}
+            None if group || field => {}
             None => {
                 let message = format!("`{name}` needs a text");
                 return error(pos, "E0401", message, Some("write it after the name"));
@@ -315,17 +312,23 @@ impl<'a> Tables<'a> {
                         return error(stmt.pos, "E0201", message, None);
                     }
                     events.push(event);
-                    if widget != Widget::Button || event != "click" {
-                        let message = format!("`{name}` has no event `{event}` yet");
+                    let trigger = match (widget, event.as_str()) {
+                        (Widget::Button, "click") => Trigger::Click,
+                        (Widget::TextField, "change") => Trigger::Change,
+                        _ => {
+                            let message = format!("`{name}` has no event `{event}` yet");
+                            return error(stmt.pos, "E0402", message, None);
+                        }
+                    };
+                    let gives = (trigger == Trigger::Change).then_some(Ty::Text);
+                    if binding.is_some() && gives.is_none() {
+                        let message = format!("`on {event}` receives no value");
                         return error(stmt.pos, "E0402", message, None);
                     }
-                    if binding.is_some() {
-                        let message = "`on click` receives no value";
-                        return error(stmt.pos, "E0402", message, None);
-                    }
-                    let (func, first, total) = self.handler(b, stmt.pos, event, body)?;
+                    let gives = gives.map(|ty| (binding.as_deref(), ty));
+                    let (func, first, total) = self.handler(b, stmt.pos, event, gives, body)?;
                     b.emit(Instr::Handler {
-                        event: Trigger::Click,
+                        event: trigger,
                         func,
                         args: first,
                         argc: total,
@@ -407,7 +410,7 @@ impl<'a> Tables<'a> {
                 return error(stmt.pos, "E0402", message, None);
             }
             // Its registers stay in use until the component is placed.
-            let (func, first, total) = self.handler(b, stmt.pos, event, body)?;
+            let (func, first, total) = self.handler(b, stmt.pos, event, None, body)?;
             listeners.push(Listener {
                 event: index,
                 func,
@@ -488,13 +491,15 @@ impl<'a> Tables<'a> {
     }
 
     /// Compiles what an event does as a function of its own. It receives the component and a
-    /// copy of the variables of the view around it, such as those of a `for`. Returns the
-    /// function, and the first register and number of its arguments.
+    /// copy of the variables of the view around it, such as those of a `for`, and then the
+    /// value that the event `gives`, with the name it has there. Returns the function, and the
+    /// first register and number of its arguments, without that value.
     fn handler(
         &mut self,
         b: &mut Body,
         pos: Pos,
         event: &str,
+        gives: Option<(Option<&str>, Ty)>,
         body: &'a Block,
     ) -> Res<(u32, Reg, u32)> {
         let mut captured: Vec<(String, Local)> = Vec::new();
@@ -527,12 +532,25 @@ impl<'a> Tables<'a> {
             inner.scopes[0].insert(name, local);
         }
         inner.scopes.push(std::collections::HashMap::new());
+        let mut params = argc;
+        if let Some((name, ty)) = gives {
+            let reg = Self::register(&mut inner, pos, 1)?;
+            params += 1;
+            if let Some(name) = name {
+                let local = Local {
+                    ty,
+                    reg,
+                    mutable: false,
+                };
+                Self::declare(&mut inner, pos, name, local)?;
+            }
+        }
         for stmt in body {
             self.statement(&mut inner, stmt)?;
         }
         inner.emit(Instr::Return { src: None });
         let header = Header {
-            params: argc,
+            params,
             public: false,
             method_of: b.self_type.map(count),
             drops: false,

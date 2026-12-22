@@ -8,8 +8,10 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn-text`: shaping, line breaking and measuring with the bundled Noto Sans (OFL, license next to the font). Both backends draw the glyphs; the GPU keeps them in a texture.
 - `dryn-layout`: rows and columns over `taffy`, with `start` and `end`, mirrored for right-to-left.
 - `dryn-ui`: `text`, `button`, `row` and `column`; state and messages; clicks, hover, keyboard focus (Tab, Shift+Tab, Enter, Space) and a semantic tree with `lang`.
-- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, and `on click`. Widgets: `Text`, `Button`, `Row`, `Column`. Properties: `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
+- DScript: `component`, `prop`, `event` and `emit` (record 0019), `state`, components inside others, component functions, `view`, `if` and `for` in the view, `on click` and `on change`. Widgets: `Text`, `Button`, `TextField`, `Row`, `Column`. Properties: `value`, `gap`, `padding`, `width`, `height`, `grow`, `align`, `justify`, `lang`.
 - `dryn-runtime`: runs a compiled component in a window. `dryn run` uses it when there is a component. In a project it reads `entry` and `name` from `dryn.toml`.
+- Text editing, one line: cursor and selection with the keyboard and the pointer, whole characters and words, undo and redo, scrolling of long text, and text being composed by an input method, with the part being converted underlined thicker.
+- `dryn-render`: clipping to a rectangle, on both backends.
 - `dryn-platform`: a window that draws only when asked, shows GPU frames, and falls back to the CPU if the GPU fails.
 
 ```powershell
@@ -18,7 +20,9 @@ cargo run --release -p dryn-cli -- run examples/counter.ds
 
 Several counters, each one a component with its own state: `cargo run --release -p dryn-cli -- run examples/counters`.
 
-The same demo written in Rust is `cargo run --release -p dryn-ui --example counter`; add `-- --cpu` to draw on the CPU.
+A list of tasks, with a text field: `cargo run --release -p dryn-cli -- run examples/tasks.ds`.
+
+The same counter written in Rust is `cargo run --release -p dryn-ui --example counter`; add `-- --cpu` to draw on the CPU.
 
 ## Provisional rules
 
@@ -30,6 +34,12 @@ The same demo written in Rust is `cargo run --release -p dryn-ui --example count
 - A component cannot change its `prop`.
 - A component keeps its state while it is shown in the same place. In a `for`, the place is its position: removing the first element moves the states. A way to give each one a key is **[Open]**.
 - If `name` has several languages, the title uses `default` of `[i18n]`.
+- `TextField value = text:` always shows `value`. Each edit runs `on change new:`, and the text only stays if the app keeps it, as in the Notepad example of the specification. `value` is required.
+- `on change:` may leave out the name of the new value.
+- Pasted line breaks become spaces.
+- Tab selects the whole text of a field. Enter does nothing in it yet.
+- The text cursor does not blink, so an idle app draws nothing.
+- Left and Right follow the order of the text, not the visual one, in bidirectional text (`docs/render-spec.md` has the visual order as a proposal).
 - A view has one widget at the top (`E0404`).
 - A view cannot change the state, not even through a function (`E0406`).
 - A component does not write `self`: it uses its states and functions by name.
@@ -55,10 +65,20 @@ The Counter, written in Rust, works in a real window: clicks and keys sent to th
 
 The Counter in DScript, also driven with clicks and keys in a real 800 x 600 window, uses 135 to 144 MB with the GPU (two runs, right after the clicks). `dryn.exe`, which includes the compiler, is 11.2 MB.
 
+The list of tasks, in a real 800 x 600 window with keys and clicks sent to it: 136 MB with the GPU (118 private) and 0 ms of CPU in 5 s with the cursor in the field. One run. `dryn.exe` is 11.6 MB (11.0 MiB).
+
+## Clipboard library
+
+Copy and paste use `arboard` (MIT or Apache-2.0) without its image support. It is not in record 0017 and waits for approval. The alternative is our own code for each system, with `unsafe`. On Windows it adds two small libraries (`clipboard-win` and `error-code`, BSL-1.0).
+
 ## Memory
 
 `docs/render-spec.md` asked for less than **40 MB** for an empty app on desktop. With the GPU it is about three times that. With the CPU it is well within. Decided in record 0018: the GPU stays as the default and its goal is 150 MB. The setting to choose the CPU does not exist yet.
 
 ## Not done
 
-`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextField`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, color emoji are not drawn, and there is no text editing or IME yet. `dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.
+`let`, `watch` and `view on` in components; values in the events of a component; `t"..."` texts; a font size, which `docs/render-spec.md` does not define; `fill` and `fit`. After each event the **whole** view is described again, instead of only what changed as the specification asks. `TextArea`, `Stack`, `Box` and `Scroll`; the screen-reader bridge; image tests of the widgets; startup time. Text uses one font only: other scripts (Japanese, Arabic...) show as boxes, also when an input method writes them, and color emoji are not drawn.
+
+In a text field: a name for screen readers and a hint when it is empty, which the specification does not define; double click, Shift and click, and the context menu. The system clipboard, the shortcuts with Control and a real input method have **not** been tried in the new window: tests cover them only without the system.
+
+`dryn export` will have to include the font license. The fallback when the GPU fails **while running** is written but has not been exercised.

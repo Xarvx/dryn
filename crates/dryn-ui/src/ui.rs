@@ -2,16 +2,25 @@
 
 //! Draws the widgets of a state and answers to events.
 
-use dryn_core::{Event, Key};
+use dryn_core::{Event, Key, Move};
 use dryn_layout::{Area, Direction, Node, Style, compute};
-use dryn_render::{Color, DrawList, Glyph, Item, RoundRect};
-use dryn_text::TextEngine;
+use dryn_render::{Clip, Color, DrawList, Glyph, Item, RoundRect};
+use dryn_text::{Editor, PlacedGlyph, TextEngine};
 
-use crate::element::{ACCENT, Element, Kind};
+use crate::element::{ACCENT, Change, Element, Kind};
 
 const BACKGROUND: Color = Color::rgb(245, 245, 247);
 /// Width of the focus ring around a button, in logical pixels.
 const RING: f32 = 3.0;
+/// Width of the edge of a text field, and when it has the keyboard focus.
+const EDGE: f32 = 1.0;
+const FOCUSED_EDGE: f32 = 2.0;
+const EDGE_COLOR: Color = Color::rgb(156, 163, 175);
+/// Width of a text field that nothing else sizes.
+const FIELD_WIDTH: f32 = 200.0;
+/// Width of the text cursor.
+const CARET: f32 = 1.5;
+const SELECTION: Color = Color::rgb(191, 215, 254);
 
 /// What a widget is, for screen readers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +29,8 @@ pub enum Role {
     Label,
     /// Something to press.
     Button,
+    /// A line of text to edit.
+    TextField,
 }
 
 /// One entry of the semantic tree, in reading order.
@@ -29,6 +40,8 @@ pub struct Semantic {
     pub role: Role,
     /// What it says.
     pub name: String,
+    /// The text inside, if it is to edit.
+    pub value: Option<String>,
     /// Its language, if the widget sets one.
     pub lang: Option<String>,
     /// Where it is, in physical pixels.
@@ -41,6 +54,45 @@ pub struct Semantic {
 struct Words {
     text: String,
     size: f32,
+    /// Set for a field, whose text does not change its size.
+    field_width: Option<f32>,
+}
+
+/// What a widget does with the pointer and the keyboard.
+enum Action<M> {
+    Press(M),
+    Edit {
+        value: String,
+        /// Font size, in physical pixels.
+        size: f32,
+        /// Where the text goes.
+        inner: Area,
+        change: Change<M>,
+    },
+}
+
+/// A widget of the last frame that answers to the user.
+struct Control<M> {
+    area: Area,
+    action: Action<M>,
+}
+
+impl<M> Control<M> {
+    fn is_field(&self) -> bool {
+        matches!(self.action, Action::Edit { .. })
+    }
+}
+
+/// The text field that is being edited.
+#[derive(Default)]
+struct Editing {
+    editor: Editor,
+    /// Text that an input method has not finished, and the part it is converting.
+    compose: Option<(String, Option<(usize, usize)>)>,
+    /// How far the text has moved to the left to show the cursor.
+    scroll: f32,
+    /// The pointer is selecting.
+    dragging: bool,
 }
 
 /// The widgets of an app and what the user is doing with them.
@@ -50,14 +102,23 @@ pub struct Ui<S, M, V, U> {
     update: U,
     direction: Direction,
     text: TextEngine,
-    /// Areas and messages of the buttons of the last frame, in reading order.
-    buttons: Vec<(Area, M)>,
+    /// Buttons and fields of the last frame, in reading order.
+    controls: Vec<Control<M>>,
     semantics: Vec<Semantic>,
     pointer: Option<(f32, f32)>,
     hovered: Option<usize>,
     pressed: Option<usize>,
-    /// The button the keyboard is on.
+    /// The control the keyboard is on.
     focus: Option<usize>,
+    /// Set while the focus is on a field.
+    editing: Option<Editing>,
+    /// Where the text cursor is drawn.
+    caret: Option<Area>,
+    copied: Option<String>,
+    /// Size and scale of the last frame.
+    frame: (u32, u32, f32),
+    /// The state changed after the last frame.
+    stale: bool,
 }
 
 fn scaled(style: &Style, scale: f32) -> Style {
@@ -78,6 +139,7 @@ fn leaf(text: &str, size: f32) -> Node<Words> {
         content: Some(Words {
             text: text.to_owned(),
             size,
+            field_width: None,
         }),
         children: Vec::new(),
     }
@@ -100,6 +162,15 @@ fn layout_node<M>(element: &Element<M>, scale: f32) -> Node<Words> {
             },
             content: None,
             children: vec![leaf(label, size)],
+        },
+        Kind::Field { .. } => Node {
+            style,
+            content: Some(Words {
+                text: String::new(),
+                size,
+                field_width: Some(FIELD_WIDTH * scale),
+            }),
+            children: Vec::new(),
         },
         Kind::Group(children) => Node {
             style,
@@ -131,6 +202,78 @@ fn rect(area: Area, grow: f32, radius: f32, color: Color) -> Item {
     })
 }
 
+/// Where a line of text begins inside a field.
+fn origin(inner: Area, width: f32, scroll: f32, direction: Direction) -> f32 {
+    let space = match direction {
+        Direction::LeftToRight => 0.0,
+        Direction::RightToLeft => (inner.width - width).max(0.0),
+    };
+    inner.x + space - scroll
+}
+
+/// The whole pixels that an area touches, with some more at the right.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // Limited to positive.
+fn clip(area: Area, more: f32) -> Clip {
+    let (x, y) = (area.x.floor(), area.y.floor());
+    Clip {
+        x: x as i32,
+        y: y as i32,
+        width: (area.x + area.width + more - x).ceil().max(0.0) as u32,
+        height: (area.y + area.height - y).ceil().max(0.0) as u32,
+    }
+}
+
+fn glyphs(placed: Vec<PlacedGlyph>, x: f32, y: f32, color: Color, list: &mut DrawList) {
+    #[allow(clippy::cast_possible_truncation)] // Window positions are small.
+    let (left, top) = (x.round() as i32, y.round() as i32);
+    list.items.extend(placed.into_iter().map(|g| {
+        Item::Glyph(Glyph {
+            x: left + g.x,
+            y: top + g.y,
+            image: g.image,
+            color,
+        })
+    }));
+}
+
+/// A frame being drawn.
+struct Painting<'a> {
+    scale: f32,
+    /// Position among the fields of the one with the keyboard.
+    editing: Option<usize>,
+    list: &'a mut DrawList,
+}
+
+impl Painting<'_> {
+    fn push(&mut self, item: Item) {
+        self.list.items.push(item);
+    }
+}
+
+/// A piece of text, from one byte to another.
+type Span = (usize, usize);
+
+impl Editing {
+    /// The text on the screen, with what is being composed in place of the selection. Also the
+    /// selection, the composed part and the part being converted, and the cursor.
+    fn shown(&self) -> (String, Span, [Span; 2], usize) {
+        let text = self.editor.text();
+        let (start, end) = self.editor.selection();
+        let Some((composed, part)) = &self.compose else {
+            let caret = self.editor.caret();
+            return (text.to_owned(), (start, end), [(0, 0); 2], caret);
+        };
+        let before = text.get(..start).unwrap_or_default();
+        let after = text.get(end..).unwrap_or_default();
+        let (from, to) = part.unwrap_or((composed.len(), composed.len()));
+        let place = |at: usize| start + at.min(composed.len());
+        let whole = (start, start + composed.len());
+        let shown = [before, composed, after].concat();
+        let part = (place(from), place(to));
+        (shown, (0, 0), [whole, part], part.0)
+    }
+}
+
 impl<S, M, V, U> Ui<S, M, V, U>
 where
     M: Clone,
@@ -145,12 +288,17 @@ where
             update,
             direction: Direction::default(),
             text: TextEngine::new(),
-            buttons: Vec::new(),
+            controls: Vec::new(),
             semantics: Vec::new(),
             pointer: None,
             hovered: None,
             pressed: None,
             focus: None,
+            editing: None,
+            caret: None,
+            copied: None,
+            frame: (0, 0, 1.0),
+            stale: false,
         }
     }
 
@@ -168,6 +316,7 @@ where
 
     /// The state of the app, to change it from outside its events.
     pub fn state_mut(&mut self) -> &mut S {
+        self.stale = true;
         &mut self.state
     }
 
@@ -181,6 +330,17 @@ where
         &self.semantics
     }
 
+    /// Where the text cursor was drawn, if a field has the keyboard, in physical pixels. The
+    /// system shows its input method there.
+    pub fn caret(&self) -> Option<Area> {
+        self.caret
+    }
+
+    /// The text that the last event copied, for the clipboard.
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.copied.take()
+    }
+
     /// Describes one frame for a window of `width` x `height` physical pixels.
     pub fn draw(&mut self, width: u32, height: u32, scale: f32) -> DrawList {
         let root = (self.view)(&self.state);
@@ -189,21 +349,47 @@ where
             background: BACKGROUND,
             items: Vec::new(),
         };
-        self.buttons.clear();
+        self.frame = (width, height, scale);
+        self.stale = false;
+        // A field keeps the keyboard even if buttons appear before it: it is found by its
+        // place among the fields.
+        let editing = self.focused_field();
+        if editing.is_some() {
+            self.focus = None;
+        }
+        self.controls.clear();
         self.semantics.clear();
+        self.caret = None;
         #[allow(clippy::cast_precision_loss)] // Window sizes are far below 2^24.
         let window = (width as f32, height as f32);
         let text = &mut self.text;
         let areas = compute(&tree, window.0, window.1, self.direction, |words, limit| {
+            if let Some(width) = words.field_width {
+                return (width, TextEngine::line_height(words.size));
+            }
             let layout = text.layout(&words.text, words.size, limit);
             (layout.width.ceil(), layout.height)
         });
         // A tree that cannot be laid out shows as an empty window.
         let Ok(areas) = areas else { return list };
-        self.paint(&root, scale, &mut areas.into_iter(), &mut list);
+        let mut painting = Painting {
+            scale,
+            editing,
+            list: &mut list,
+        };
+        self.paint(&root, &mut areas.into_iter(), &mut painting);
         // The widgets may have changed under a still pointer.
-        self.hovered = self.pointer.and_then(|p| self.button_at(p));
-        self.focus = self.focus.filter(|f| *f < self.buttons.len());
+        self.hovered = self.pointer.and_then(|p| self.control_at(p));
+        let controls = &self.controls;
+        self.focus = self.focus.filter(|f| {
+            // Another widget may be there now.
+            controls
+                .get(*f)
+                .is_some_and(|c| c.is_field() == editing.is_some())
+        });
+        if self.focus.is_none() {
+            self.editing = None;
+        }
         list
     }
 
@@ -211,29 +397,30 @@ where
     fn paint(
         &mut self,
         element: &Element<M>,
-        scale: f32,
         areas: &mut impl Iterator<Item = Area>,
-        list: &mut DrawList,
+        painting: &mut Painting<'_>,
     ) {
+        let scale = painting.scale;
         let Some(area) = areas.next() else { return };
         match &element.kind {
             Kind::Group(children) => {
                 if let Some((color, radius)) = element.background {
-                    list.items.push(rect(area, 0.0, radius * scale, color));
+                    painting.push(rect(area, 0.0, radius * scale, color));
                 }
                 for child in children {
-                    self.paint(child, scale, areas, list);
+                    self.paint(child, areas, painting);
                 }
             }
             Kind::Text(words) => {
                 if let Some((color, radius)) = element.background {
-                    list.items.push(rect(area, 0.0, radius * scale, color));
+                    painting.push(rect(area, 0.0, radius * scale, color));
                 }
-                self.words(words, element.size * scale, area, element.color, list);
+                let size = element.size * scale;
+                self.words(words, size, area, element.color, painting.list);
                 self.describe(Role::Label, words, element, area, false);
             }
             Kind::Button { label, message } => {
-                let index = self.buttons.len();
+                let index = self.controls.len();
                 let focused = self.focus == Some(index);
                 let (color, radius) = element.background.unwrap_or((ACCENT, 0.0));
                 let shade = match (self.pressed == Some(index), self.hovered == Some(index)) {
@@ -243,18 +430,134 @@ where
                 };
                 if focused {
                     let ring = RING * scale;
-                    list.items
-                        .push(rect(area, ring, radius * scale, darker(color, 40)));
+                    painting.push(rect(area, ring, radius * scale, darker(color, 40)));
                 }
-                list.items
-                    .push(rect(area, 0.0, radius * scale, darker(color, shade)));
+                painting.push(rect(area, 0.0, radius * scale, darker(color, shade)));
                 if let Some(inner) = areas.next() {
-                    self.words(label, element.size * scale, inner, element.color, list);
+                    let size = element.size * scale;
+                    self.words(label, size, inner, element.color, painting.list);
                 }
-                self.buttons.push((area, message.clone()));
+                self.controls.push(Control {
+                    area,
+                    action: Action::Press(message.clone()),
+                });
                 self.describe(Role::Button, label, element, area, focused);
             }
+            Kind::Field { value, change } => {
+                let fields = self.controls.iter().filter(|c| c.is_field()).count();
+                let focused = painting.editing == Some(fields);
+                if focused {
+                    self.focus = Some(self.controls.len());
+                }
+                let inner = self.field(value, element, area, focused, painting);
+                self.controls.push(Control {
+                    area,
+                    action: Action::Edit {
+                        value: value.clone(),
+                        size: element.size * scale,
+                        inner,
+                        change: change.clone(),
+                    },
+                });
+                self.describe(Role::TextField, "", element, area, focused);
+                if let Some(last) = self.semantics.last_mut() {
+                    last.value = Some(value.clone());
+                }
+            }
         }
+    }
+
+    /// Draws a field and returns where its text goes.
+    fn field(
+        &mut self,
+        value: &str,
+        element: &Element<M>,
+        area: Area,
+        focused: bool,
+        painting: &mut Painting<'_>,
+    ) -> Area {
+        let scale = painting.scale;
+        let (back, radius) = element.background.unwrap_or((BACKGROUND, 0.0));
+        let (edge, edge_color) = if focused {
+            (FOCUSED_EDGE * scale, ACCENT)
+        } else {
+            (EDGE * scale, EDGE_COLOR)
+        };
+        painting.push(rect(area, 0.0, radius * scale, edge_color));
+        painting.push(rect(area, -edge, radius * scale, back));
+
+        let padding = scaled(&element.style, scale).padding;
+        let left = match self.direction {
+            Direction::LeftToRight => padding.start,
+            Direction::RightToLeft => padding.end,
+        };
+        let inner = Area {
+            x: area.x + left,
+            y: area.y + padding.top,
+            width: (area.width - padding.start - padding.end).max(0.0),
+            height: (area.height - padding.top - padding.bottom).max(0.0),
+        };
+        let size = element.size * scale;
+        let height = TextEngine::line_height(size);
+        // In the middle of a field taller than its text.
+        let top = inner.y + (inner.height - height) / 2.0;
+        // The cursor may stand right after the last letter.
+        painting.push(Item::Clip(Some(clip(inner, CARET * scale))));
+        let stripe = |left: f32, right: f32, y: f32, height: f32, color: Color| {
+            let area = Area {
+                x: left,
+                y,
+                width: right - left,
+                height,
+            };
+            rect(area, 0.0, 0.0, color)
+        };
+
+        let direction = self.direction;
+        let line = if focused && let Some(editing) = &mut self.editing {
+            editing.editor.sync(value);
+            let (shown, selected, composed, caret) = editing.shown();
+            let line = self.text.line(&shown, size);
+            // Move the text as little as possible to show the cursor.
+            let at = line.x(caret);
+            editing.scroll = editing
+                .scroll
+                .clamp((at - inner.width).max(0.0), at.max(0.0))
+                .min((line.layout.width - inner.width).max(0.0));
+            let origin = origin(inner, line.layout.width, editing.scroll, direction);
+            for (from, to) in line.spans(selected.0, selected.1) {
+                painting.push(stripe(origin + from, origin + to, top, height, SELECTION));
+            }
+            for ((start, end), thickness) in composed.into_iter().zip([1.0, 2.0]) {
+                let thickness = (thickness * scale).round().max(1.0);
+                for (from, to) in line.spans(start, end) {
+                    let y = top + height - thickness;
+                    painting.push(stripe(origin + from, origin + to, y, thickness, ACCENT));
+                }
+            }
+            let caret = Area {
+                x: (origin + at).round(),
+                y: top,
+                width: (CARET * scale).round().max(1.0),
+                height,
+            };
+            painting.push(rect(caret, 0.0, 0.0, element.color));
+            self.caret = Some(caret);
+            (line, origin)
+        } else {
+            let line = self.text.line(value, size);
+            let origin = origin(inner, line.layout.width, 0.0, direction);
+            (line, origin)
+        };
+        glyphs(
+            line.0.layout.glyphs,
+            line.1,
+            top,
+            element.color,
+            painting.list,
+        );
+        painting.push(Item::Clip(None));
+        inner
     }
 
     fn words(&mut self, words: &str, size: f32, area: Area, color: Color, list: &mut DrawList) {
@@ -264,16 +567,7 @@ where
             Direction::LeftToRight => 0.0,
             Direction::RightToLeft => (area.width - layout.width.ceil()).max(0.0),
         };
-        #[allow(clippy::cast_possible_truncation)] // Window positions are small.
-        let (left, top) = ((area.x + space).round() as i32, area.y.round() as i32);
-        list.items.extend(layout.glyphs.into_iter().map(|g| {
-            Item::Glyph(Glyph {
-                x: left + g.x,
-                y: top + g.y,
-                image: g.image,
-                color,
-            })
-        }));
+        glyphs(layout.glyphs, area.x + space, area.y, color, list);
     }
 
     fn describe(
@@ -287,41 +581,120 @@ where
         self.semantics.push(Semantic {
             role,
             name: name.to_owned(),
+            value: None,
             lang: element.lang.clone(),
             area,
             focused,
         });
     }
 
-    fn button_at(&self, (x, y): (f32, f32)) -> Option<usize> {
-        self.buttons.iter().position(|(a, _)| a.contains(x, y))
+    fn control_at(&self, (x, y): (f32, f32)) -> Option<usize> {
+        self.controls.iter().position(|c| c.area.contains(x, y))
+    }
+
+    /// The position among the fields of the one with the keyboard.
+    fn focused_field(&self) -> Option<usize> {
+        let focus = self.focus.filter(|_| self.editing.is_some())?;
+        let before = self.controls.get(..focus)?;
+        Some(before.iter().filter(|c| c.is_field()).count())
+    }
+
+    /// Changes the state and remembers that the last frame no longer shows it.
+    fn send(&mut self, message: M) {
+        (self.update)(&mut self.state, message);
+        self.stale = true;
     }
 
     fn press(&mut self, index: usize) {
-        if let Some((_, message)) = self.buttons.get(index) {
-            (self.update)(&mut self.state, message.clone());
+        if let Some(Control {
+            action: Action::Press(message),
+            ..
+        }) = self.controls.get(index)
+        {
+            self.send(message.clone());
         }
+    }
+
+    /// Puts the keyboard on a control, or on none.
+    fn set_focus(&mut self, focus: Option<usize>) {
+        if self.focus == focus {
+            return;
+        }
+        self.focus = focus;
+        let control = focus.and_then(|index| self.controls.get(index));
+        self.editing = match control.map(|c| &c.action) {
+            Some(Action::Edit { value, .. }) => Some(Editing {
+                editor: Editor::new(value.as_str()),
+                ..Editing::default()
+            }),
+            _ => None,
+        };
+    }
+
+    /// Puts the cursor of the field with the keyboard where the pointer is.
+    fn point(&mut self, select: bool) -> bool {
+        let control = self.focus.and_then(|index| self.controls.get(index));
+        let (Some(control), Some(editing), Some((x, _))) =
+            (control, &mut self.editing, self.pointer)
+        else {
+            return false;
+        };
+        let Action::Edit { size, inner, .. } = &control.action else {
+            return false;
+        };
+        let line = self.text.line(editing.editor.text(), *size);
+        let origin = origin(*inner, line.layout.width, editing.scroll, self.direction);
+        editing.editor.place(line.hit(x - origin), select)
+    }
+
+    /// Changes the text of the field with the keyboard and tells the app.
+    fn edit(&mut self, change: impl FnOnce(&mut Editor) -> bool) -> bool {
+        let Some(editing) = &mut self.editing else {
+            return false;
+        };
+        let composing = editing.compose.take().is_some();
+        if !change(&mut editing.editor) {
+            return composing;
+        }
+        let control = self.focus.and_then(|index| self.controls.get(index));
+        if let Some(Control {
+            action: Action::Edit { change, .. },
+            ..
+        }) = control
+        {
+            let message = (change.0)(editing.editor.text());
+            self.send(message);
+        }
+        true
     }
 
     /// Handles an event. Returns whether the window must be drawn again.
     pub fn event(&mut self, event: Event) -> bool {
+        // Several events can arrive between two frames: each one must see the result of the
+        // one before.
+        if self.stale {
+            let (width, height, scale) = self.frame;
+            self.draw(width, height, scale);
+            self.stale = false;
+        }
         match event {
             Event::PointerMoved { x, y } => {
                 self.pointer = Some((x, y));
-                let hovered = self.button_at((x, y));
-                std::mem::replace(&mut self.hovered, hovered) != hovered
+                let hovered = self.control_at((x, y));
+                let last = std::mem::replace(&mut self.hovered, hovered);
+                let selecting = self.editing.as_ref().is_some_and(|e| e.dragging);
+                (selecting && self.point(true)) || self.repaints(last) != self.repaints(hovered)
             }
             Event::PointerLeft => {
                 self.pointer = None;
-                self.hovered.take().is_some()
+                let last = self.hovered.take();
+                self.repaints(last).is_some()
             }
-            Event::PointerPressed => {
-                self.pressed = self.hovered;
-                // The pointer takes over from the keyboard: hide the ring.
-                let had_focus = self.focus.take().is_some();
-                had_focus || self.pressed.is_some()
-            }
+            Event::PointerPressed => self.pointer_pressed(),
             Event::PointerReleased => {
+                if let Some(editing) = &mut self.editing {
+                    editing.dragging = false;
+                }
                 // A click is a press and a release on the same button.
                 let pressed = self.pressed.take();
                 if let Some(index) = pressed
@@ -331,27 +704,97 @@ where
                 }
                 pressed.is_some()
             }
-            Event::Key(Key::Tab | Key::BackTab) => {
-                let count = self.buttons.len();
+            Event::Key(key) => self.key(key),
+            Event::Text(text) => self.edit(|e| e.insert(&text)),
+            Event::Paste(text) => self.edit(|e| e.insert(&text)),
+            Event::Compose { text, part } => {
+                let Some(editing) = &mut self.editing else {
+                    return false;
+                };
+                let next = (!text.is_empty()).then_some((text, part));
+                let changed = next != editing.compose;
+                editing.compose = next;
+                changed
+            }
+            Event::Caret { to, select } => {
+                let editing = self.editing.as_mut();
+                editing.is_some_and(|e| e.editor.go(to, select))
+            }
+            Event::SelectAll => {
+                let editing = self.editing.as_mut();
+                editing.is_some_and(|e| e.editor.select_all())
+            }
+            Event::Copy => {
+                self.copy();
+                false
+            }
+            // Without a selection, `erase` would take a letter.
+            Event::Cut => self.copy() && self.edit(|e| e.erase(Move::Left)),
+            Event::Erase(to) => self.edit(|e| e.erase(to)),
+            Event::Undo => self.edit(Editor::undo),
+            Event::Redo => self.edit(Editor::redo),
+        }
+    }
+
+    /// The control under the pointer, if it looks different because of it.
+    fn repaints(&self, hovered: Option<usize>) -> Option<usize> {
+        hovered.filter(|index| self.controls.get(*index).is_some_and(|c| !c.is_field()))
+    }
+
+    fn pointer_pressed(&mut self) -> bool {
+        let had_focus = self.focus.is_some();
+        let hovered = self.hovered;
+        if hovered.is_some_and(|i| self.controls.get(i).is_some_and(Control::is_field)) {
+            self.set_focus(hovered);
+            self.point(false);
+            if let Some(editing) = &mut self.editing {
+                editing.dragging = true;
+            }
+            return true;
+        }
+        // The pointer takes over from the keyboard: hide the ring.
+        self.set_focus(None);
+        self.pressed = hovered;
+        had_focus || hovered.is_some()
+    }
+
+    fn key(&mut self, key: Key) -> bool {
+        match (key, self.focus) {
+            (Key::Tab | Key::BackTab, focus) => {
+                let count = self.controls.len();
                 if count == 0 {
                     return false;
                 }
-                let back = event == Event::Key(Key::BackTab);
-                self.focus = Some(match (self.focus, back) {
+                let next = match (focus, key == Key::BackTab) {
                     (None, false) => 0,
                     (None, true) => count - 1,
                     (Some(f), false) => (f + 1) % count,
                     (Some(f), true) => (f + count - 1) % count,
-                });
+                };
+                self.set_focus(Some(next));
+                if let Some(editing) = &mut self.editing {
+                    editing.editor.select_all();
+                }
                 true
             }
-            Event::Key(Key::Enter | Key::Space) => match self.focus {
-                Some(index) => {
-                    self.press(index);
-                    true
-                }
-                None => false,
-            },
+            (Key::Space, _) if self.editing.is_some() => self.edit(|e| e.insert(" ")),
+            // Nothing says yet what Enter does in a field.
+            (Key::Enter, _) if self.editing.is_some() => false,
+            (Key::Enter | Key::Space, Some(index)) => {
+                self.press(index);
+                true
+            }
+            (Key::Enter | Key::Space, None) => false,
         }
+    }
+
+    /// Keeps the selected text for the clipboard. Returns whether there is any.
+    fn copy(&mut self) -> bool {
+        let selected = self.editing.as_ref().map_or("", |e| e.editor.selected());
+        if selected.is_empty() {
+            return false;
+        }
+        self.copied = Some(selected.to_owned());
+        true
     }
 }

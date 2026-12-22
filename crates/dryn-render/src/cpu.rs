@@ -2,9 +2,9 @@
 
 //! CPU backend, used when the GPU fails and for image tests.
 
-use tiny_skia::{FillRule, Paint, Path, PathBuilder, Pixmap, Transform};
+use tiny_skia::{FillRule, Mask, Paint, Path, PathBuilder, Pixmap, Rect, Transform};
 
-use crate::{DrawList, Glyph, Item, RenderError, RoundRect};
+use crate::{Clip, DrawList, Glyph, Item, RenderError, RoundRect};
 
 /// How far a cubic control point sits to draw a quarter circle.
 const KAPPA: f32 = 0.552_284_8;
@@ -18,16 +18,35 @@ pub fn render(list: &DrawList, width: u32, height: u32) -> Result<Vec<u8>, Rende
     let mut pixmap = Pixmap::new(width, height).ok_or(RenderError::Size(width, height))?;
     let back = list.background;
     pixmap.fill(tiny_skia::Color::from_rgba8(back.r, back.g, back.b, back.a));
+    let everything = [(0, width), (0, height)];
+    let mut shown = everything;
+    let mut mask = None;
     for item in &list.items {
         match item {
-            Item::Rect(rect) => fill(&mut pixmap, rect),
-            Item::Glyph(glyph) => blend(&mut pixmap, glyph),
+            Item::Rect(rect) => fill(&mut pixmap, rect, mask.as_ref()),
+            Item::Glyph(glyph) => blend(&mut pixmap, glyph, shown),
+            Item::Clip(clip) => {
+                shown = clip.map_or(everything, |c| c.within(width, height));
+                mask = clip.and_then(|c| mask_of(c, width, height));
+            }
         }
     }
     Ok(pixmap.take())
 }
 
-fn fill(pixmap: &mut Pixmap, rect: &RoundRect) {
+#[allow(clippy::cast_precision_loss)] // Window positions are far below 2^24.
+fn mask_of(clip: Clip, width: u32, height: u32) -> Option<Mask> {
+    let [(left, right), (top, bottom)] = clip.within(width, height);
+    let mut mask = Mask::new(width, height)?;
+    // An empty rectangle leaves an empty mask, which hides everything.
+    if let Some(rect) = Rect::from_ltrb(left as f32, top as f32, right as f32, bottom as f32) {
+        let path = PathBuilder::from_rect(rect);
+        mask.fill_path(&path, FillRule::Winding, false, Transform::identity());
+    }
+    Some(mask)
+}
+
+fn fill(pixmap: &mut Pixmap, rect: &RoundRect, mask: Option<&Mask>) {
     if !rect.visible() {
         return;
     }
@@ -41,7 +60,7 @@ fn fill(pixmap: &mut Pixmap, rect: &RoundRect) {
         &paint,
         FillRule::Winding,
         Transform::identity(),
-        None,
+        mask,
     );
 }
 
@@ -50,20 +69,21 @@ fn scale(a: u32, b: u32) -> u32 {
     (a * b + 127) / 255
 }
 
-/// Paints a glyph over the premultiplied pixels.
-fn blend(pixmap: &mut Pixmap, glyph: &Glyph) {
-    let (width, height) = (i64::from(pixmap.width()), i64::from(pixmap.height()));
+/// Paints a glyph over the premultiplied pixels of some columns and rows.
+fn blend(pixmap: &mut Pixmap, glyph: &Glyph, [columns_shown, rows_shown]: [(u32, u32); 2]) {
+    let width = i64::from(pixmap.width());
+    let inside = |v: i64, (start, end): (u32, u32)| v >= i64::from(start) && v < i64::from(end);
     let columns = glyph.image.width() as usize;
     let color = glyph.color;
     let data = pixmap.data_mut();
     for (row, line) in (0..).zip(glyph.image.coverage().chunks(columns)) {
         let y = i64::from(glyph.y) + row;
-        if y < 0 || y >= height {
+        if !inside(y, rows_shown) {
             continue;
         }
         for (column, &coverage) in (0..).zip(line) {
             let x = i64::from(glyph.x) + column;
-            if x < 0 || x >= width {
+            if !inside(x, columns_shown) {
                 continue;
             }
             let alpha = scale(u32::from(coverage), u32::from(color.a));

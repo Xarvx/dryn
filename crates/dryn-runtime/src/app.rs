@@ -5,9 +5,12 @@
 use std::io::Write;
 
 use dryn_core::Event;
+use dryn_platform::TextCursor;
 use dryn_render::DrawList;
-use dryn_ui::{Align, Edges, Element, Semantic, Ui, button, column, row, text};
-use dryn_vm::{Handler, Node, Program, Property, Report, RuntimeError, Session, Value, Widget};
+use dryn_ui::{Align, Edges, Element, Semantic, Ui, button, column, row, text, text_field};
+use dryn_vm::{
+    Handler, Node, Program, Property, Report, RuntimeError, Session, Trigger, Value, Widget,
+};
 
 /// Largest size a program may ask for, so that a wrong number cannot break the layout.
 const MAX_SIZE: f32 = 100_000.0;
@@ -20,15 +23,15 @@ struct State<'o> {
 }
 
 impl State<'_> {
-    fn update(&mut self, handler: &Handler) -> Result<(), RuntimeError> {
-        self.session.fire(handler)?;
+    fn update(&mut self, handler: &Handler, value: Option<Value>) -> Result<(), RuntimeError> {
+        self.session.fire(handler, value)?;
         self.nodes = self.session.view()?;
         self.session.settle()
     }
 }
 
-/// What a button sends: its `on click`, if it has one.
-type Message = Option<Handler>;
+/// What a widget sends: what it does on the event, if it does something, and its new text.
+type Message = Option<(Handler, Option<String>)>;
 type View<'o> = fn(&State<'o>) -> Element<Message>;
 type Update<'o> = fn(&mut State<'o>, Message);
 
@@ -44,8 +47,9 @@ fn view(state: &State<'_>) -> Element<Message> {
 
 fn update(state: &mut State<'_>, message: Message) {
     // After an error the state may be half changed, so nothing else runs.
-    if let (Some(handler), None) = (message, &state.error) {
-        state.error = state.update(&handler).err();
+    if let (Some((handler, text)), None) = (message, &state.error) {
+        let value = text.map(|t| Value::Text(t.as_str().into()));
+        state.error = state.update(&handler, value).err();
     }
 }
 
@@ -86,12 +90,20 @@ fn element(node: &Node) -> Element<Message> {
         .iter()
         .find(|(p, _)| *p == Property::Value)
         .map_or("", |(_, v)| words(v));
+    let handler = |event: Trigger| {
+        let found = node.handlers.iter().find(|(e, _)| *e == event);
+        found.map(|(_, handler)| handler.clone())
+    };
     let children = node.children.iter().map(element);
     let mut made = match node.widget {
         Widget::Text => text(label),
-        Widget::Button => {
-            let click = node.handlers.first().map(|(_, handler)| handler.clone());
-            button(label, click)
+        Widget::Button => button(label, handler(Trigger::Click).map(|h| (h, None))),
+        Widget::TextField => {
+            let change = handler(Trigger::Change);
+            text_field(label, move |new: &str| {
+                let change = change.clone()?;
+                Some((change, Some(new.to_owned())))
+            })
         }
         Widget::Row => row(children),
         Widget::Column => column(children),
@@ -170,6 +182,19 @@ impl dryn_platform::App for ProgramApp<'_> {
 
     fn event(&mut self, event: Event) -> bool {
         self.ui.event(event)
+    }
+
+    fn text_cursor(&self) -> Option<TextCursor> {
+        self.ui.caret().map(|area| TextCursor {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: area.height,
+        })
+    }
+
+    fn take_copied(&mut self) -> Option<String> {
+        self.ui.take_copied()
     }
 
     fn finished(&self) -> bool {

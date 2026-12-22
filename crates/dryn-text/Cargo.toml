@@ -11,6 +11,7 @@ publish = false
 [dependencies]
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
 dryn-core = { path = "../dryn-core", version = "0.0.0" }
+unicode-segmentation = "1.14"
 
 [lints]
 workspace = true

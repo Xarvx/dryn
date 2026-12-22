@@ -1,0 +1,21 @@
+# A list of tasks: write one and add it.
+
+pub component Tasks:
+    state draft = ""
+    state tasks: List[Text] = []
+
+    fn add():
+        if draft != "":
+            tasks.push(draft)
+            draft = ""
+
+    view:
+        Column gap = 12 padding = 24:
+            Text "Tareas: {tasks.len()}" lang = "es"
+            Row gap = 8:
+                TextField value = draft grow = 1 lang = "es":
+                    on change new: draft = new
+                Button "Agregar" lang = "es":
+                    on click: add()
+            for task in tasks:
+                Text task lang = "es"

@@ -362,13 +362,15 @@ impl<'o> Session<'o> {
         Ok(tree.done)
     }
 
-    /// Runs what a widget does on an event.
+    /// Runs what a widget does on an event. `value` is what the event gives, if it gives
+    /// something.
     ///
     /// # Errors
     ///
     /// See [`run`].
-    pub fn fire(&mut self, handler: &Handler) -> Result<(), RuntimeError> {
-        self.call(handler.func, handler.args.clone())?;
+    pub fn fire(&mut self, handler: &Handler, value: Option<Value>) -> Result<(), RuntimeError> {
+        let args = handler.args.iter().cloned().chain(value).collect();
+        self.call(handler.func, args)?;
         Ok(())
     }
 

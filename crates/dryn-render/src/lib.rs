@@ -82,6 +82,34 @@ pub struct Glyph {
     pub color: Color,
 }
 
+/// A rectangle of whole pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Clip {
+    /// Left pixel.
+    pub x: i32,
+    /// Top pixel.
+    pub y: i32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+}
+
+impl Clip {
+    /// The columns and rows of a `width` x `height` image it lets through, as start and end.
+    fn within(self, width: u32, height: u32) -> [(u32, u32); 2] {
+        let side = |at: i32, size: u32, limit: u32| {
+            let place = |v: i64| u32::try_from(v.clamp(0, i64::from(limit))).unwrap_or(0);
+            let start = i64::from(at);
+            (place(start), place(start + i64::from(size)))
+        };
+        [
+            side(self.x, self.width, width),
+            side(self.y, self.height, height),
+        ]
+    }
+}
+
 /// Something to draw.
 #[derive(Debug, Clone)]
 pub enum Item {
@@ -89,6 +117,8 @@ pub enum Item {
     Rect(RoundRect),
     /// A glyph.
     Glyph(Glyph),
+    /// From here on, only what is inside this rectangle shows. `None` shows everything again.
+    Clip(Option<Clip>),
 }
 
 /// What to draw in one frame. It does not change once handed to a backend.

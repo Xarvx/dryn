@@ -2,6 +2,7 @@
 
 //! Everything that depends on the operating system: windows and input.
 
+mod input;
 mod window;
 
-pub use window::{App, Backend, Options, PlatformError, Summary, run};
+pub use window::{App, Backend, Options, PlatformError, Summary, TextCursor, run};

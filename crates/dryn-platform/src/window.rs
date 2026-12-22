@@ -5,15 +5,17 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use dryn_core::{Event, Key};
+use dryn_core::Event;
 use dryn_render::gpu::Gpu;
 use dryn_render::{DrawList, cpu};
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
+use winit::keyboard::ModifiersState;
 use winit::window::{Window, WindowId};
+
+use crate::input::{Input, input};
 
 /// How to open the window.
 #[derive(Debug, Clone)]
@@ -28,6 +30,19 @@ pub struct Options {
     pub force_cpu: bool,
 }
 
+/// Where the text cursor is, in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextCursor {
+    /// Left edge.
+    pub x: f32,
+    /// Top edge.
+    pub y: f32,
+    /// Width.
+    pub width: f32,
+    /// Height.
+    pub height: f32,
+}
+
 /// What fills a window and answers to the user.
 pub trait App {
     /// Describes a frame for a size in physical pixels and a scale factor.
@@ -35,6 +50,16 @@ pub trait App {
 
     /// Handles input. Returns whether the window must be drawn again.
     fn event(&mut self, event: Event) -> bool;
+
+    /// Where the user is writing, asked after each frame. Without it, input methods are off.
+    fn text_cursor(&self) -> Option<TextCursor> {
+        None
+    }
+
+    /// Text to put in the clipboard, asked after each event.
+    fn take_copied(&mut self) -> Option<String> {
+        None
+    }
 
     /// Whether the window must close, asked after each event.
     fn finished(&self) -> bool {
@@ -128,50 +153,18 @@ fn present_cpu(
     Ok(true)
 }
 
-/// The events of the widgets that a window event means.
-fn input(event: &WindowEvent, modifiers: ModifiersState) -> Option<Event> {
-    match event {
-        #[allow(clippy::cast_possible_truncation)] // Window positions are small.
-        WindowEvent::CursorMoved { position, .. } => Some(Event::PointerMoved {
-            x: position.x as f32,
-            y: position.y as f32,
-        }),
-        WindowEvent::CursorLeft { .. } => Some(Event::PointerLeft),
-        WindowEvent::MouseInput {
-            state,
-            button: MouseButton::Left,
-            ..
-        } => Some(match state {
-            ElementState::Pressed => Event::PointerPressed,
-            ElementState::Released => Event::PointerReleased,
-        }),
-        WindowEvent::KeyboardInput { event, .. }
-            if event.state == ElementState::Pressed && !event.repeat =>
-        {
-            let WinitKey::Named(named) = event.logical_key else {
-                return None;
-            };
-            let key = match named {
-                NamedKey::Tab if modifiers.shift_key() => Key::BackTab,
-                NamedKey::Tab => Key::Tab,
-                NamedKey::Enter => Key::Enter,
-                NamedKey::Space => Key::Space,
-                _ => return None,
-            };
-            Some(Event::Key(key))
-        }
-        _ => None,
-    }
-}
-
 struct Runner<'a, A, R> {
     options: Options,
     app: &'a mut A,
     ready: R,
     modifiers: ModifiersState,
     /// Where the pointer was last seen.
-    pointer: Option<Event>,
+    pointer: Option<(f32, f32)>,
     window: Option<Arc<Window>>,
+    /// What the system was last told about the text cursor.
+    text_cursor: Option<TextCursor>,
+    /// Opened the first time it is used.
+    clipboard: Option<arboard::Clipboard>,
     screen: Option<Screen>,
     frames: u64,
     failure: Option<PlatformError>,
@@ -206,6 +199,27 @@ where
         #[allow(clippy::cast_possible_truncation)] // Scale factors are small numbers.
         let scale = window.scale_factor() as f32;
         let list = self.app.draw(size.width, size.height, scale);
+        let cursor = self.app.text_cursor();
+        if cursor != self.text_cursor {
+            if cursor.is_some() != self.text_cursor.is_some() {
+                window.set_ime_allowed(cursor.is_some());
+            }
+            if let Some(TextCursor {
+                x,
+                y,
+                width,
+                height,
+            }) = cursor
+            {
+                // The list of candidates of an input method shows next to it.
+                let (place, size) = (
+                    PhysicalPosition::new(x, y),
+                    PhysicalSize::new(width, height),
+                );
+                window.set_ime_cursor_area(place, size);
+            }
+            self.text_cursor = cursor;
+        }
         let shown = match screen {
             Screen::Gpu(gpu) => {
                 gpu.resize(size.width, size.height);
@@ -226,6 +240,46 @@ where
         };
         self.frames += u64::from(shown);
         Ok(())
+    }
+
+    /// The clipboard, or nothing if the system does not give it: then copying does nothing.
+    fn clipboard(&mut self) -> Option<&mut arboard::Clipboard> {
+        if self.clipboard.is_none() {
+            self.clipboard = arboard::Clipboard::new().ok();
+        }
+        self.clipboard.as_mut()
+    }
+
+    /// Tells the app about an input. Returns whether the window must be drawn again.
+    fn send(&mut self, input: Input) -> bool {
+        let event = match input {
+            Input::Event(event) => event,
+            Input::Paste => {
+                let text = self.clipboard().and_then(|c| c.get_text().ok());
+                let Some(text) = text else { return false };
+                Event::Paste(text)
+            }
+        };
+        let mut changed = false;
+        match event {
+            Event::PointerMoved { x, y } => self.pointer = Some((x, y)),
+            // The system does not repeat a position that did not change, even after the
+            // pointer left: say where it is before each press.
+            Event::PointerPressed => {
+                if let Some((x, y)) = self.pointer {
+                    changed = self.app.event(Event::PointerMoved { x, y });
+                }
+            }
+            _ => {}
+        }
+        changed |= self.app.event(event);
+        if let Some(text) = self.app.take_copied()
+            && let Some(clipboard) = self.clipboard()
+        {
+            // Another program can be using it. There is nothing better to do than not copying.
+            let _ = clipboard.set_text(text);
+        }
+        changed
     }
 
     fn stop(&mut self, events: &ActiveEventLoop, error: PlatformError) {
@@ -267,19 +321,7 @@ where
                 let Some(event) = input(&other, self.modifiers) else {
                     return;
                 };
-                let mut changed = false;
-                match event {
-                    Event::PointerMoved { .. } => self.pointer = Some(event),
-                    // The system does not repeat a position that did not change, even after
-                    // the pointer left: say where it is before each press.
-                    Event::PointerPressed => {
-                        if let Some(moved) = self.pointer {
-                            changed = self.app.event(moved);
-                        }
-                    }
-                    _ => {}
-                }
-                changed |= self.app.event(event);
+                let changed = self.send(event);
                 if self.app.finished() {
                     events.exit();
                     return;
@@ -316,6 +358,8 @@ pub fn run(
         modifiers: ModifiersState::empty(),
         pointer: None,
         window: None,
+        text_cursor: None,
+        clipboard: None,
         screen: None,
         frames: 0,
         failure: None,

@@ -282,7 +282,7 @@ pub enum Instr {
     Handler {
         /// Event.
         event: Trigger,
-        /// Function that runs.
+        /// Function that runs. Its last parameters are the values of the event.
         func: u32,
         /// First register of its arguments, kept until it runs: the component first.
         args: Reg,
@@ -338,6 +338,8 @@ pub enum Widget {
     Text,
     /// Something to press.
     Button,
+    /// A line of text to edit.
+    TextField,
     /// Children side by side.
     Row,
     /// Children top to bottom.
@@ -347,7 +349,7 @@ pub enum Widget {
 /// Properties of widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Property {
-    /// The text a widget shows.
+    /// The text a widget shows, or that a field edits.
     Value,
     /// Its language, as a BCP 47 tag.
     Lang,
@@ -372,6 +374,19 @@ pub enum Property {
 pub enum Trigger {
     /// `on click`
     Click,
+    /// `on change`. Its function receives the new value after its arguments.
+    Change,
+}
+
+impl Trigger {
+    /// How many values the event itself gives to its function.
+    #[must_use]
+    pub fn values(self) -> u32 {
+        match self {
+            Self::Click => 0,
+            Self::Change => 1,
+        }
+    }
 }
 
 /// A compiled function.

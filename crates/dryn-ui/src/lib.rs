@@ -3,7 +3,7 @@
 //! Widgets and UI tree.
 //!
 //! The app keeps a state, describes the widgets for that state and changes the state when a
-//! button sends a message. The whole tree is described again after each change; finer updates
+//! widget sends a message. The whole tree is described again after each change; finer updates
 //! arrive with the `component` language.
 
 mod element;
@@ -11,5 +11,5 @@ mod ui;
 
 pub use dryn_layout::{Align, Direction, Edges, Style};
 pub use dryn_render::Color;
-pub use element::{Element, button, column, row, text};
+pub use element::{Element, button, column, row, text, text_field};
 pub use ui::{Role, Semantic, Ui};

@@ -6,6 +6,8 @@
 //! gives the same glyphs on every computer. Other scripts and fonts are still **\[Open\]**
 //! (`docs/render-spec.md`); a character the font does not have shows as a box.
 
+mod editor;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -13,6 +15,9 @@ use cosmic_text::{
     Attrs, Buffer, CacheKey, Family, FontSystem, Metrics, Shaping, SwashCache, SwashContent, fontdb,
 };
 use dryn_core::GlyphImage;
+use unicode_segmentation::UnicodeSegmentation;
+
+pub use editor::Editor;
 
 const NOTO_SANS: &[u8] = include_bytes!("../fonts/NotoSans-Regular.ttf");
 
@@ -47,6 +52,60 @@ pub struct TextLayout {
     pub glyphs: Vec<PlacedGlyph>,
 }
 
+/// One line of text and the places where a cursor can be.
+#[derive(Debug, Clone, Default)]
+pub struct Line {
+    /// The text, shaped.
+    pub layout: TextLayout,
+    /// Every place for a cursor: its position in bytes and its distance from the left, in
+    /// text order.
+    stops: Vec<(usize, f32)>,
+    /// Bytes and left and right edges of each character.
+    cells: Vec<(usize, f32, f32)>,
+}
+
+impl Line {
+    /// Distance from the left of a cursor before byte `index`.
+    #[must_use]
+    pub fn x(&self, index: usize) -> f32 {
+        let after = self.stops.partition_point(|(i, _)| *i < index);
+        let stop = self.stops.get(after).or(self.stops.last());
+        stop.map_or(0.0, |(_, x)| *x)
+    }
+
+    /// The place for a cursor closest to `x`, in bytes.
+    #[must_use]
+    pub fn hit(&self, x: f32) -> usize {
+        let distance = |stop: &&(usize, f32)| (stop.1 - x).abs();
+        let closest = self
+            .stops
+            .iter()
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)));
+        closest.map_or(0, |(i, _)| *i)
+    }
+
+    /// The left and right edges of the pieces that the bytes from `start` to `end` take. Text
+    /// of both directions can take several.
+    #[must_use]
+    pub fn spans(&self, start: usize, end: usize) -> Vec<(f32, f32)> {
+        let mut spans: Vec<(f32, f32)> = self
+            .cells
+            .iter()
+            .filter(|(i, _, _)| *i >= start && *i < end)
+            .map(|(_, left, right)| (*left, *right))
+            .collect();
+        spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+        spans.dedup_by(|next, last| {
+            let joined = next.0 <= last.1 + 0.5;
+            if joined {
+                last.1 = last.1.max(next.1);
+            }
+            joined
+        });
+        spans
+    }
+}
+
 /// A glyph picture and its offset from the pen position.
 type Cached = Option<(Arc<GlyphImage>, i32, i32)>;
 
@@ -75,16 +134,86 @@ impl TextEngine {
     ///
     /// A size that is not between 0 and 1024 gives nothing.
     pub fn layout(&mut self, text: &str, size: f32, max_width: Option<f32>) -> TextLayout {
-        if !(size > 0.0 && size <= MAX_SIZE) {
-            return TextLayout::default();
+        self.shape(text, size, max_width)
+            .map_or_else(TextLayout::default, |buffer| self.place(&buffer))
+    }
+
+    /// Height of a line of text at `size` pixels.
+    #[must_use]
+    pub fn line_height(size: f32) -> f32 {
+        (size * LINE_HEIGHT).ceil()
+    }
+
+    /// Lays out `text` in one line, to edit it. Line breaks show as spaces.
+    pub fn line(&mut self, text: &str, size: f32) -> Line {
+        // Each one becomes a space with the same number of bytes, so positions do not change.
+        let flat: String = text
+            .chars()
+            .map(|c| match (breaks(c), c.len_utf8()) {
+                (false, _) => c,
+                (true, 1) => ' ',
+                (true, 2) => '\u{a0}',
+                (true, _) => '\u{2003}',
+            })
+            .collect();
+        let Some(buffer) = self.shape(&flat, size, None) else {
+            return Line::default();
+        };
+        let mut line = Line {
+            layout: self.place(&buffer),
+            ..Line::default()
+        };
+        let mut end = 0.0;
+        for run in buffer.layout_runs().take(1) {
+            // Several glyphs can draw one character: join them first.
+            let mut clusters: Vec<(usize, usize, f32, f32, bool)> = Vec::new();
+            for g in run.glyphs {
+                let (left, right) = (g.x, g.x + g.w);
+                match clusters.last_mut() {
+                    Some(last) if last.0 == g.start => last.3 = last.3.max(right),
+                    _ => clusters.push((g.start, g.end, left, right, g.level.is_rtl())),
+                }
+            }
+            clusters.sort_by_key(|c| c.0);
+            for (start, stop, left, right, rtl) in clusters {
+                // One glyph can draw several characters, such as `fi`: share its width.
+                let letters: Vec<usize> = flat.get(start..stop).map_or_else(Vec::new, |piece| {
+                    piece.grapheme_indices(true).map(|(i, _)| i).collect()
+                });
+                #[allow(clippy::cast_precision_loss)] // A handful of letters.
+                let width = (right - left) / letters.len().max(1) as f32;
+                let mut edge = if rtl { right } else { left };
+                for i in letters {
+                    let next = if rtl { edge - width } else { edge + width };
+                    line.stops.push((start + i, edge));
+                    line.cells.push((start + i, edge.min(next), edge.max(next)));
+                    edge = next;
+                }
+                end = edge;
+            }
         }
-        let line_height = (size * LINE_HEIGHT).ceil();
-        let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(size, line_height));
+        // A character split over several glyphs has places inside that are not real.
+        let real: Vec<usize> = flat.grapheme_indices(true).map(|(i, _)| i).collect();
+        line.stops.retain(|(i, _)| real.binary_search(i).is_ok());
+        line.stops.push((flat.len(), end));
+        line
+    }
+
+    /// `None` for a size that is not between 0 and 1024.
+    fn shape(&mut self, text: &str, size: f32, max_width: Option<f32>) -> Option<Buffer> {
+        if !(size > 0.0 && size <= MAX_SIZE) {
+            return None;
+        }
+        let metrics = Metrics::new(size, Self::line_height(size));
+        let mut buffer = Buffer::new(&mut self.fonts, metrics);
         buffer.set_size(max_width, None);
         let attributes = Attrs::new().family(Family::SansSerif);
         buffer.set_text(text, &attributes, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut self.fonts, false);
+        Some(buffer)
+    }
 
+    fn place(&mut self, buffer: &Buffer) -> TextLayout {
         if self.cache.len() > MAX_CACHED {
             self.cache.clear();
         }
@@ -118,6 +247,11 @@ impl Default for TextEngine {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// Whether a character ends a line, or does nothing visible in one.
+pub(crate) fn breaks(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
 }
 
 /// `None` for glyphs with nothing to draw, such as spaces.

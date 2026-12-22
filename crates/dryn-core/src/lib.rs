@@ -6,4 +6,4 @@ mod glyph;
 
 pub use glyph::GlyphImage;
 mod event;
-pub use event::{Event, Key};
+pub use event::{Event, Key, Move};

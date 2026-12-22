@@ -6,7 +6,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
 use crate::atlas::Atlas;
-use crate::{Color, DrawList, Glyph, Item, RenderError, RoundRect};
+use crate::{Clip, Color, DrawList, Glyph, Item, RenderError, RoundRect};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -58,6 +58,12 @@ fn glyph_instance(glyph: &Glyph, (x, y): (u32, u32)) -> Instance {
         is_glyph: 1.0,
         texel: [x as f32, y as f32],
     }
+}
+
+/// Quads that share a clip. They end where the next batch begins.
+struct Batch {
+    start: usize,
+    clip: Option<Clip>,
 }
 
 /// The texture that holds glyph images and the bindings that point at it.
@@ -278,15 +284,23 @@ impl Painter {
 
     /// The quads to draw. The glyph texture is emptied, and then grown, if the frame does not
     /// fit in it.
-    fn instances(&mut self, list: &DrawList) -> Vec<Instance> {
+    fn instances(&mut self, list: &DrawList) -> (Vec<Instance>, Vec<Batch>) {
         let mut emptied = false;
         loop {
             let mut instances = Vec::with_capacity(list.items.len());
+            let mut batches = vec![Batch {
+                start: 0,
+                clip: None,
+            }];
             let mut full = false;
             for item in &list.items {
                 match item {
                     Item::Rect(r) if r.visible() => instances.push(rect_instance(r)),
                     Item::Rect(_) => {}
+                    Item::Clip(clip) => batches.push(Batch {
+                        start: instances.len(),
+                        clip: *clip,
+                    }),
                     Item::Glyph(glyph) => match self.glyphs.place(&self.queue, glyph) {
                         Some(place) => instances.push(glyph_instance(glyph, place)),
                         None => full = true,
@@ -296,7 +310,7 @@ impl Painter {
             let size = self.glyphs.atlas.size();
             // At the largest size, glyphs that still do not fit are left out.
             if !full || (emptied && size >= MAX_ATLAS_SIZE) {
-                return instances;
+                return (instances, batches);
             }
             let next = if emptied { size * 2 } else { size };
             emptied = true;
@@ -315,7 +329,7 @@ impl Painter {
         let size = [width as f32, height as f32, 0.0, 0.0];
         self.queue
             .write_buffer(&self.screen, 0, bytemuck::cast_slice(&size));
-        let instances = self.instances(list);
+        let (instances, batches) = self.instances(list);
         let buffer = (!instances.is_empty()).then(|| {
             self.device
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -356,7 +370,17 @@ impl Painter {
                 pass.set_pipeline(&self.pipeline);
                 pass.set_bind_group(0, &self.glyphs.bindings, &[]);
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..6, 0..u32::try_from(instances.len()).unwrap_or(u32::MAX));
+                let index = |i: usize| u32::try_from(i).unwrap_or(u32::MAX);
+                for (i, batch) in batches.iter().enumerate() {
+                    let end = batches.get(i + 1).map_or(instances.len(), |b| b.start);
+                    let [(left, right), (top, bottom)] = batch
+                        .clip
+                        .map_or([(0, width), (0, height)], |c| c.within(width, height));
+                    if batch.start < end && left < right && top < bottom {
+                        pass.set_scissor_rect(left, top, right - left, bottom - top);
+                        pass.draw(0..6, index(batch.start)..index(end));
+                    }
+                }
             }
         }
         encoder
