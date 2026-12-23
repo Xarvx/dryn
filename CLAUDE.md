@@ -328,7 +328,8 @@ Summary:
 - The runtime is compiled once per Dryn version, in CI, for all platforms.
 
 **[Open]** Define which crates to use for ZIP, APK signing and MSI.
-**[Open]** Define the CI flow that builds and publishes templates.
+**[Decided]** Templates are published in GitHub releases (record 0024).
+**[Open]** Signing key of the templates.
 **[Open]** Define whether templates are versioned with the engine or separately.
 
 ## 7. Network and data
@@ -548,7 +549,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [ ] Mobile development flow (adb, network install, iOS).
 - [ ] Public package registry and its security.
 - [ ] ZIP, APK signing and MSI crates.
-- [ ] Template CI.
+- [ ] Template CI: publishes in GitHub releases (record 0024); signing is missing.
 - [x] Render, layout and animation architecture (draft in `docs/render-spec.md`).
 - [x] Accessibility by design (bridge: AccessKit, record 0017).
 - [x] Drawing, text and window libraries for desktop (record 0017).
@@ -558,6 +559,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] Tasks and the module `files` before M7 (record 0021).
 - [x] M3 (minimal desktop UI) is closed, with its UI rules and `arboard` (record 0022).
 - [x] Libraries and first rules for packaging (record 0023).
+- [x] `icon` of an app: one square PNG (record 0024).
 - [ ] How an event of a component carries a value.
 - [ ] Name of the project setting that chooses the CPU.
 - [ ] Real IME and mobile keyboard support (high risk).

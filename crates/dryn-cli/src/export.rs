@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use dryn_pack::{
-    AppMeta, Kind, Manifest, Payload, Target, Template, TemplateError, Versions, Window,
+    AppMeta, Icon, Kind, Manifest, Payload, Target, Template, TemplateError, Versions, Window,
 };
 use dryn_vm::BYTECODE_VERSION;
 
@@ -48,6 +48,7 @@ struct Packed {
     title: String,
     version: String,
     console: bool,
+    icon: Icon,
     payload: Vec<u8>,
 }
 
@@ -58,6 +59,7 @@ fn pack(project: &str) -> Result<Packed, String> {
         .app
         .clone()
         .ok_or("only a project can be exported: a folder with `dryn.toml`")?;
+    let icon = app.icon()?;
     let id = app.id.ok_or_else(|| missing("id"))?;
     let version = app.version.ok_or_else(|| missing("version"))?;
 
@@ -88,6 +90,7 @@ fn pack(project: &str) -> Result<Packed, String> {
         title: entry.title,
         version,
         console,
+        icon,
         payload,
     })
 }
@@ -126,6 +129,7 @@ fn windows(project: &str) -> Result<(PathBuf, usize), String> {
         name: &packed.title,
         version: &packed.version,
         console: packed.console,
+        icon: &packed.icon,
     };
     let app = dryn_pack::windows(&template.executable, &packed.payload, meta)
         .map_err(|e| e.to_string())?;

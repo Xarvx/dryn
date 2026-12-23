@@ -9,7 +9,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use project::Entry;
+use dryn_pack::Icon;
+use project::{App, Entry};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -21,6 +22,9 @@ const COMPILER_STACK: usize = 64 * 1024 * 1024;
 
 /// Size of the window of an app, in logical pixels.
 const WINDOW: (u32, u32) = (800, 600);
+
+/// Size of its icon under `dryn run`. The system makes it smaller where it needs to.
+const ICON_SIDE: u32 = 48;
 
 const USAGE: &str = "usage:
   dryn new <name>
@@ -163,12 +167,24 @@ fn warn_leaks(built: &Built, report: &dryn_vm::Report) {
 enum Outcome {
     Done(ExitCode),
     /// A program with a component: its window belongs to the main thread.
-    Open(Box<Built>),
+    Open(Box<Built>, Icon),
 }
 
 fn run(entry: &Entry) -> Outcome {
     match build(entry) {
-        Ok(built) if built.program.app.is_some() => Outcome::Open(Box::new(built)),
+        Ok(built) if built.program.app.is_some() => {
+            match entry
+                .app
+                .as_ref()
+                .map_or_else(|| Ok(Icon::default()), App::icon)
+            {
+                Ok(icon) => Outcome::Open(Box::new(built), icon),
+                Err(e) => {
+                    eprintln!("{e}");
+                    Outcome::Done(ExitCode::FAILURE)
+                }
+            }
+        }
         Ok(built) => Outcome::Done(run_console(&entry.path, &built)),
         Err(e) => {
             eprintln!("{e}");
@@ -178,12 +194,16 @@ fn run(entry: &Entry) -> Outcome {
 }
 
 /// Shows the app and waits until its window closes.
-fn open(built: &Built) -> ExitCode {
+fn open(built: &Built, icon: &Icon) -> ExitCode {
     let options = dryn_platform::Options {
         title: built.title.clone(),
         width: WINDOW.0,
         height: WINDOW.1,
         force_cpu: false,
+        icon: Some(dryn_platform::Icon {
+            side: ICON_SIDE,
+            pixels: icon.resized(ICON_SIDE),
+        }),
     };
     let out = Box::new(std::io::stdout());
     match dryn_runtime::run(built.program.clone(), options, out) {
@@ -276,7 +296,7 @@ fn main() -> ExitCode {
         .spawn(move || command(&args));
     match worker.map(std::thread::JoinHandle::join) {
         Ok(Ok(Outcome::Done(code))) => code,
-        Ok(Ok(Outcome::Open(built))) => open(&built),
+        Ok(Ok(Outcome::Open(built, icon))) => open(&built, &icon),
         _ => {
             eprintln!("dryn: internal error");
             ExitCode::FAILURE

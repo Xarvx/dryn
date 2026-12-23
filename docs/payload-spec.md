@@ -268,11 +268,11 @@ icons = "res/mipmap-*/ic_launcher.png"
 - Each version publishes a signed `SHA256SUMS` list.
 - The CLI carries the public key to verify the signature.
 - The local cache is at `~/.dryn/templates/`. The variable `DRYN_HOME` changes `~/.dryn`.
-- `cargo xtask template` makes the template of this computer and puts it there, for whoever develops Dryn.
+- `cargo xtask template` makes the template of this computer and puts it there, for whoever develops Dryn. With `--archive <folder>` it also writes the file to publish.
 - Without a connection, `dryn export` uses the cache.
 - If a template is missing and there is no network, the CLI says so and explains how to get it.
 
-**[Open]** Where templates are published (GitHub releases or elsewhere).
+**[Decided]** Templates are published in the GitHub releases of the repository of Dryn (record 0024).
 **[Open]** Maximum acceptable size per template.
 
 ## 7. Detail per target
@@ -316,6 +316,8 @@ Precise rules **[Decided]** (record 0023):
 - `dryn build [project]` leaves the `.dpk` in `build/`.
 - Only a project can be exported. Its `dryn.toml` needs `id` and `version`, of one to four numbers.
 - The window starts at 800 x 600. `dryn.toml` cannot change it yet.
+- `icon` in `dryn.toml` is a square PNG of 256 to 2048 pixels on each side, inside the project. The `.exe` carries it in 16, 20, 24, 32, 40, 48, 64 and 256 pixels. Without it, the app has the icon of Dryn (record 0024).
+- The icon goes in the `.exe`, not in the `.dpk`, for now.
 
 **[Risk]** Patching icons and metadata of the Windows executable in pure Rust.
 
@@ -460,7 +462,7 @@ pub trait Packager {
 
 - [ ] Windows: overlay or PE resource?
 - [ ] Crates for ZIP, AXML, APK signing, MSI, squashfs.
-- [ ] Where templates are published.
+- [x] Where templates are published: GitHub releases (record 0024).
 - [ ] Maximum template and runtime size.
 - [ ] Format of developer signing keys and their storage.
 - [ ] Payload update without reinstalling (in-app updates).

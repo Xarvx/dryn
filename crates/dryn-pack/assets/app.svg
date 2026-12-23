@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: Zlib -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>App made with Dryn</title>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="#1f3a5f"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M320 272H512A240 240 0 0 1 512 752H320ZM432 384V640H512A128 128 0 0 0 512 384Z"/>
+</svg>

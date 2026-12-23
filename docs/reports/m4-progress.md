@@ -1,6 +1,6 @@
 # M4 progress
 
-Date: 2026-12-22. Status: **in progress.**
+Date: 2026-12-23. Status: **in progress.**
 
 ## Done
 
@@ -12,6 +12,8 @@ Date: 2026-12-22. Status: **in progress.**
 - `dryn build` writes only the `.dpk`, and `dryn inspect` shows what a `.dpk` or an exported `.exe` contains and checks it.
 - A signed `.exe` finds its app: the signature that follows it is skipped. Tried with `signtool` and a test certificate.
 - Private fields (left from M2): each access says the type of the value. The verifier checks that the field is public or that the function is a method of that type, and the machine checks that the value really is of that type. Creating a `type` with private fields from another file is rejected too.
+- `icon` in `dryn.toml`: the `.exe` and the window show it. Without it, they show a simple icon of Dryn (record 0024).
+- A CI job that makes the template of a tag and leaves it in a draft release. **It has not run yet**: there is no repository on GitHub.
 - Programs carry the C runtime (`crt-static`): without it, the `.exe` asked for `VCRUNTIME140.dll`, which a new Windows does not have.
 
 ## Try it
@@ -40,14 +42,13 @@ Windows 10, an i7 of 7th generation, for the Notepad:
 | Size of the `.exe` | 11.6 MB, under the goal of 15 MB. The app itself is 989 bytes |
 | Memory in use | 143 MB (117 private); no work while idle |
 
-Copied alone to an empty folder, it opens and closes well. If a byte of the app changes, a dialog says that it is damaged. This computer has the development tools, so it is **not** a clean one. The template also contains paths of the computer that compiled it, inside messages of Rust; the CI will have to remove them.
+Copied alone to an empty folder, it opens and closes well. If a byte of the app changes, a dialog says that it is damaged. This computer has the development tools, so it is **not** a clean one. The template no longer contains the folders of the computer that compiled it.
 
 ## Not done
 
 - AppImage.
 - `dryn inspect --json`.
-- The icon: `dryn.toml` has no way to name one yet. The app shows the one of Windows.
 - Signing from `dryn export`. For now it takes an external tool, such as `signtool`.
-- Templates that are published, downloaded and signed, and the CI that makes them. Where they are published is **[Open]**.
+- Signing the templates and downloading them from `dryn export`.
 - `dev` templates, the name of the app in several languages, and fuzzing with `cargo-fuzz`.
 - The `.exe` has not been tried on another computer nor with an antivirus. Without a signature, Windows may warn when it is downloaded.

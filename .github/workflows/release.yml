@@ -1,0 +1,56 @@
+# Publishes the templates of a version when its tag (such as `v0.1.0`) is pushed. It can also be
+# started by hand: then the files stay in the run and nothing is published.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  template:
+    name: Template for Windows
+    runs-on: windows-2025
+    env:
+      DRYN_HOME: ${{ github.workspace }}\target\dryn-home
+    steps:
+      - uses: actions/checkout@v4.2.2
+      # No cache of compiled files: what is published comes only from this version.
+      - name: Install toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Make the template
+        run: cargo xtask template --archive target/release-files
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: templates
+          path: target/release-files/
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    if: github.event_name == 'push'
+    needs: template
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          name: templates
+          path: files
+      # A draft: a person looks at it and publishes it.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd files
+          sha256sum *.tar.zst > SHA256SUMS
+          gh release create "$TAG" --draft --verify-tag --title "Dryn $TAG" --generate-notes *

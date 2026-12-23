@@ -161,12 +161,31 @@ fn third_party(root: &Path) -> Result<String, String> {
     Ok(out)
 }
 
+/// The setting of cargo that keeps the folders of this computer out of the messages of Rust.
+fn without_paths(root: &Path) -> Result<String, String> {
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home
+        .or_else(|| Some(std::env::home_dir()?.join(".cargo")))
+        .ok_or("cannot find the folder of cargo")?;
+    let mut flags = String::new();
+    for (folder, name) in [(home.as_path(), "cargo"), (root, "dryn")] {
+        let folder = folder
+            .to_str()
+            .ok_or("a folder has a name that is not text")?;
+        // Single quotes: nothing inside is special in TOML.
+        flags.extend([format!("'--remap-path-prefix={folder}={name}',")]);
+    }
+    Ok(format!("target.{TRIPLE}.rustflags=[{flags}]"))
+}
+
 fn make(root: &Path) -> Result<PathBuf, String> {
     if !cfg!(all(windows, target_arch = "x86_64")) {
         return Err("only the template of 64-bit Windows exists, and it is made there".to_owned());
     }
     let status = cargo(root)
         .args(["build", "--release", "--package=dryn-runtime"])
+        .arg("--config")
+        .arg(without_paths(root)?)
         .status();
     if !status.map_err(|e| e.to_string())?.success() {
         return Err("the runtime does not compile".to_owned());
@@ -188,10 +207,21 @@ fn make(root: &Path) -> Result<PathBuf, String> {
     Ok(folder)
 }
 
-pub(crate) fn template(root: &Path) -> ExitCode {
-    match make(root) {
-        Ok(folder) => {
-            println!("template: {}", folder.display());
+/// The template as one file in the folder `out`, ready to publish.
+fn archive(out: &Path) -> Result<PathBuf, String> {
+    let home = dryn_pack::home().ok_or("cannot find the user folder; set `DRYN_HOME`")?;
+    let wrong = |e: std::io::Error| format!("{}: {e}", out.display());
+    let (name, bytes) = dryn_pack::archive(&home, Target::WindowsX64).map_err(wrong)?;
+    fs::create_dir_all(out).map_err(wrong)?;
+    fs::write(out.join(&name), bytes).map_err(wrong)?;
+    Ok(out.join(name))
+}
+
+pub(crate) fn template(root: &Path, out: Option<&Path>) -> ExitCode {
+    let made = make(root).and_then(|folder| out.map_or(Ok(folder), archive));
+    match made {
+        Ok(path) => {
+            println!("template: {}", path.display());
             ExitCode::SUCCESS
         }
         Err(e) => {

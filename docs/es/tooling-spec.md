@@ -1,4 +1,4 @@
-<!-- source: docs/tooling-spec.md | hash: c0e275800d2b56ad -->
+<!-- source: docs/tooling-spec.md | hash: e72e6fecea3ba126 -->
 
 # Herramientas del desarrollador de Dryn (borrador 0.2)
 
@@ -64,6 +64,7 @@ id = "com.example.notes"
 name = { en = "Notes", es = "Notas" }   # a plain string also works
 version = "0.1.0"
 entry = "main.Notepad"
+icon = "assets/icon.png"               # square PNG, at least 256 pixels (record 0024)
 
 [i18n]
 default = "en"                       # source language

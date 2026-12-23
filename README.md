@@ -12,8 +12,9 @@ HTML, CSS or embedded browser.
 
 ## Status
 
-**Design stage. Nothing is stable.** Formats, syntax and APIs can change until 1.0.
-The repository currently holds the design documents and an empty Cargo workspace (milestone M0).
+**Early stage. Nothing is stable.** Formats, syntax and APIs can change until 1.0.
+DScript runs, apps open a window on Windows, and `dryn export windows` makes an `.exe`.
+Linux, macOS and phones have not been tried yet. See the [roadmap](docs/roadmap.md).
 
 ## Documentation
 

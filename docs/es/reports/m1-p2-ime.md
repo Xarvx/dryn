@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m1-p2-ime.md | hash: ecdebe184b3233fb -->
+<!-- source: docs/reports/m1-p2-ime.md | hash: 57c6c27ffcf24b06 -->
 
 # Informe M1: P2, campo de texto con IME (superado en parte)
 

@@ -1,8 +1,8 @@
-<!-- source: docs/reports/m4-progress.md | hash: 4cf580a78b5c56e5 -->
+<!-- source: docs/reports/m4-progress.md | hash: 06af57efb6ad760b -->
 
 # Avance de M4
 
-Fecha: 2026-12-22. Estado: **en curso.**
+Fecha: 2026-12-23. Estado: **en curso.**
 
 ## Hecho
 
@@ -14,6 +14,8 @@ Fecha: 2026-12-22. Estado: **en curso.**
 - `dryn build` escribe solo el `.dpk`, y `dryn inspect` muestra lo que contiene un `.dpk` o un `.exe` exportado y lo comprueba.
 - Un `.exe` firmado encuentra su app: se salta la firma que va detrás. Probado con `signtool` y un certificado de prueba.
 - Campos privados (pendiente de M2): cada acceso dice el tipo del valor. El verificador comprueba que el campo sea público o que la función sea un método de ese tipo, y la máquina comprueba que el valor sea de verdad de ese tipo. También se rechaza crear desde otro archivo un `type` con campos privados.
+- `icon` en `dryn.toml`: lo muestran el `.exe` y la ventana. Sin él, muestran un icono sencillo de Dryn (registro 0024).
+- Un trabajo de CI que hace la plantilla de una etiqueta y la deja en una release en borrador. **Aún no se ha ejecutado**: no hay repositorio en GitHub.
 - Los programas llevan dentro el runtime de C (`crt-static`): sin él, el `.exe` pedía `VCRUNTIME140.dll`, que un Windows nuevo no tiene.
 
 ## Pruébalo
@@ -42,14 +44,13 @@ Windows 10, un i7 de 7.ª generación, para el Bloc de notas:
 | Tamaño del `.exe` | 11,6 MB, por debajo de la meta de 15 MB. La app en sí son 989 bytes |
 | Memoria en uso | 143 MB (117 privados); no trabaja en reposo |
 
-Copiado solo a una carpeta vacía, abre y cierra bien. Si cambia un byte de la app, un diálogo dice que está dañada. Este equipo tiene las herramientas de desarrollo, así que **no** es uno limpio. La plantilla contiene además rutas del equipo que la compiló, dentro de mensajes de Rust; la CI tendrá que quitarlas.
+Copiado solo a una carpeta vacía, abre y cierra bien. Si cambia un byte de la app, un diálogo dice que está dañada. Este equipo tiene las herramientas de desarrollo, así que **no** es uno limpio. La plantilla ya no contiene las carpetas del equipo que la compiló.
 
 ## Sin hacer
 
 - AppImage.
 - `dryn inspect --json`.
-- El icono: `dryn.toml` aún no tiene forma de nombrar uno. La app muestra el de Windows.
 - Firmar desde `dryn export`. Por ahora hace falta una herramienta externa, como `signtool`.
-- Plantillas publicadas, descargadas y firmadas, y la CI que las hace. Dónde se publican está **[Abierto]**.
+- Firmar las plantillas y descargarlas desde `dryn export`.
 - Plantillas `dev`, el nombre de la app en varios idiomas, y fuzzing con `cargo-fuzz`.
 - El `.exe` no se ha probado en otro equipo ni con un antivirus. Sin firma, Windows puede avisar al descargarlo.

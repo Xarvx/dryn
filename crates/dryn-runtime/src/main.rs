@@ -54,6 +54,7 @@ fn main() -> ExitCode {
         width: window.width,
         height: window.height,
         force_cpu: false,
+        icon: None,
     };
     match dryn_runtime::run(program, options, Box::new(std::io::stdout())) {
         Ok(_) => ExitCode::SUCCESS,

@@ -62,6 +62,7 @@ id = "com.example.notes"
 name = { en = "Notes", es = "Notas" }   # a plain string also works
 version = "0.1.0"
 entry = "main.Notepad"
+icon = "assets/icon.png"               # square PNG, at least 256 pixels (record 0024)
 
 [i18n]
 default = "en"                       # source language

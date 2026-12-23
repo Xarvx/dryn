@@ -116,6 +116,30 @@ pub fn seal(
     std::fs::write(folder.join(SUMS), sums)
 }
 
+/// A template as one file, to publish it: its name and its bytes. The same template always gives
+/// the same bytes.
+///
+/// # Errors
+///
+/// Returns an error if a file cannot be read or compressed.
+pub fn archive(home: &Path, target: Target) -> io::Result<(String, Vec<u8>)> {
+    let folder = folder(home, target);
+    let name = folder
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let encoder = zstd::Encoder::new(Vec::new(), 19)?;
+    let mut tar = tar::Builder::new(encoder);
+    for file in [SUMS, LICENSES, "base/app.exe", DESCRIPTOR] {
+        let bytes = std::fs::read(folder.join(file))?;
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, format!("{name}/{file}"), bytes.as_slice())?;
+    }
+    let bytes = tar.into_inner()?.finish()?;
+    Ok((format!("dryn-{name}.tar.zst"), bytes))
+}
+
 /// A template that has been checked.
 #[derive(Debug)]
 pub struct Template {
@@ -201,6 +225,16 @@ mod tests {
         assert_eq!(template.executable, b"MZ");
         assert_eq!(template.licenses, b"MIT");
         assert!(matches!(load(2), Err(TemplateError::Version(_))));
+        let (name, bytes) = archive(&home, Target::WindowsX64).unwrap();
+        assert!(name.starts_with("dryn-template-") && name.ends_with("-release.tar.zst"));
+        assert_eq!(archive(&home, Target::WindowsX64).unwrap().1, bytes);
+        // What is inside is the same template.
+        let files = zstd::Decoder::new(bytes.as_slice()).unwrap();
+        tar::Archive::new(files)
+            .unpack(home.join("again/templates"))
+            .unwrap();
+        let again = folder(&home.join("again"), Target::WindowsX64);
+        assert!(Template::load(&again, Target::WindowsX64, 1).is_ok());
         std::fs::write(place.join("base/app.exe"), b"MX").unwrap();
         assert!(matches!(load(1), Err(TemplateError::Damaged(_))));
         std::fs::remove_dir_all(home).unwrap();

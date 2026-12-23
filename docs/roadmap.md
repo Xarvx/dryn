@@ -380,5 +380,5 @@ A change is done when:
 - [ ] Platforms of the first public demo (Linux and Windows first).
 - [ ] Team: one or several parallel agents, and how milestones are split.
 - [ ] Which milestones require owner approval before moving to the next.
-- [ ] Hosting of the repository, templates and documentation.
+- [ ] Hosting of the documentation. The repository and the templates go on GitHub (record 0024).
 - [ ] Name and scope of the first public release (for example, 0.1 after M4).

@@ -64,6 +64,19 @@ fn the_same_project_gives_the_same_file() {
         files.push(std::fs::read(&result).unwrap());
     }
     assert!(files[0] == files[1]);
+    // Naming an icon changes the file, and it must be there.
+    let named = manifest.replace("[app]", "[app]\nicon = \"assets/icon.png\"");
+    std::fs::write(project.join("dryn.toml"), named).unwrap();
+    let (ok, errors) = export();
+    assert!(!ok && errors.contains("icon.png"), "{errors}");
+    std::fs::create_dir(project.join("assets")).unwrap();
+    let icon = include_bytes!("../../dryn-ui/tests/images/buttons.png");
+    std::fs::write(project.join("assets/icon.png"), icon).unwrap();
+    let (ok, errors) = export();
+    assert!(!ok && errors.contains("square"), "{errors}");
+    let icon = include_bytes!("../../dryn-pack/assets/app.png");
+    std::fs::write(project.join("assets/icon.png"), icon).unwrap();
+    assert_eq!(export(), (true, String::new()));
     let licenses = project.join("build/windows/THIRD-PARTY-LICENSES.txt");
     assert_eq!(std::fs::read(licenses).unwrap(), b"MIT");
 

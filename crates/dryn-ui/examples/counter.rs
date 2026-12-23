@@ -78,6 +78,7 @@ where
 
 fn main() -> Result<(), PlatformError> {
     let options = Options {
+        icon: None,
         title: "Contador".to_owned(),
         width: 480,
         height: 320,

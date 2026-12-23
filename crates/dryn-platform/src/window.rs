@@ -14,11 +14,20 @@ use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::ModifiersState;
-use winit::window::{Window, WindowId};
+use winit::window::{Window, WindowAttributes, WindowId};
 
 use crate::access::Access;
 use crate::input::{Input, input};
 use crate::jobs::{Answer, Done, Job, Jobs, Wake};
+
+/// A square picture: red, green, blue and opacity of each pixel, from the top left.
+#[derive(Debug, Clone)]
+pub struct Icon {
+    /// Pixels on each side.
+    pub side: u32,
+    /// Four bytes for each pixel.
+    pub pixels: Vec<u8>,
+}
 
 /// How to open the window.
 #[derive(Debug, Clone)]
@@ -31,6 +40,8 @@ pub struct Options {
     pub height: u32,
     /// Skip the GPU and draw on the CPU.
     pub force_cpu: bool,
+    /// Its icon. Without it, the window has the one of the program, if there is one.
+    pub icon: Option<Icon>,
 }
 
 /// Where the text cursor is, in physical pixels.
@@ -180,6 +191,45 @@ fn present_cpu(
     Ok(true)
 }
 
+/// Gives the window its icon. A window without one still works, so nothing here fails.
+#[cfg(windows)]
+fn with_icon(
+    attributes: WindowAttributes,
+    icon: Option<&Icon>,
+    events: &ActiveEventLoop,
+) -> WindowAttributes {
+    use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
+    if icon.is_some() {
+        let icon = picture(icon);
+        return attributes
+            .with_window_icon(icon.clone())
+            .with_taskbar_icon(icon);
+    }
+    let scale = events.primary_monitor().map_or(1.0, |m| m.scale_factor());
+    // `dryn export` leaves it there with this name.
+    let own = |side: u32| {
+        let size = LogicalSize::new(side, side).to_physical(scale);
+        winit::window::Icon::from_resource_name("MAINICON", Some(size)).ok()
+    };
+    attributes
+        .with_window_icon(own(16))
+        .with_taskbar_icon(own(32))
+}
+
+#[cfg(not(windows))]
+fn with_icon(
+    attributes: WindowAttributes,
+    icon: Option<&Icon>,
+    _: &ActiveEventLoop,
+) -> WindowAttributes {
+    attributes.with_window_icon(picture(icon))
+}
+
+fn picture(icon: Option<&Icon>) -> Option<winit::window::Icon> {
+    let icon = icon?;
+    winit::window::Icon::from_rgba(icon.pixels.clone(), icon.side, icon.side).ok()
+}
+
 struct Runner<'a, A, R> {
     options: Options,
     app: &'a mut A,
@@ -212,6 +262,7 @@ where
             .with_inner_size(LogicalSize::new(self.options.width, self.options.height))
             // Screen readers must be connected before it shows.
             .with_visible(false);
+        let attributes = with_icon(attributes, self.options.icon.as_ref(), events);
         let window = Arc::new(events.create_window(attributes).map_err(window_error)?);
         let wake = self.wake.clone();
         let adapter = accesskit_winit::Adapter::with_event_loop_proxy(events, &window, wake);

@@ -10,9 +10,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use dryn_pack::Icon;
+
 use crate::read;
 
 const MANIFEST: &str = "dryn.toml";
+/// Largest icon file that is read.
+const MAX_ICON_BYTES: u64 = 8 * 1024 * 1024;
 const ENTRY: &str = "src/main.ds";
 
 /// What to compile and run.
@@ -42,6 +46,24 @@ pub(crate) struct App {
     pub(crate) languages: Vec<String>,
     /// The language it was written in.
     pub(crate) language: String,
+    /// The PNG of its icon.
+    pub(crate) icon: Option<PathBuf>,
+}
+
+impl App {
+    /// Reads the icon, or gives the one of Dryn if the project names none.
+    pub(crate) fn icon(&self) -> Result<Icon, String> {
+        let Some(path) = &self.icon else {
+            return Ok(Icon::default());
+        };
+        let wrong = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let size = std::fs::metadata(path).map_err(|e| wrong(&e))?.len();
+        if size > MAX_ICON_BYTES {
+            return Err(wrong(&"the icon is larger than 8 MB"));
+        }
+        let file = std::fs::read(path).map_err(|e| wrong(&e))?;
+        Icon::read(&file).map_err(|e| wrong(&e))
+    }
 }
 
 /// The entry for `path`: that file, or what the project in that folder says.
@@ -74,7 +96,10 @@ fn project(folder: &Path, shown: &str) -> Result<Entry, String> {
     }
     let file = file.to_string_lossy();
     let manifest = read(&file).map_err(|e| format!("{file}: {e}"))?;
-    let manifest = Manifest::parse(&manifest).map_err(|e| format!("{file}: {e}"))?;
+    let mut manifest = Manifest::parse(&manifest).map_err(|e| format!("{file}: {e}"))?;
+    if let Some(icon) = &mut manifest.app.icon {
+        *icon = folder.join(&icon);
+    }
     let root: PathBuf = folder
         .components()
         .chain(Path::new("src").components())
@@ -145,6 +170,17 @@ impl Manifest {
                 None => Err(format!("`{key}` must be a text")),
             },
         };
+        let icon = text("icon")?;
+        // The project must work the same in any folder and in any system.
+        let inside = |path: &str| {
+            !path.contains(['\\', ':'])
+                && path.split('/').all(|part| !matches!(part, "" | "." | ".."))
+        };
+        if let Some(icon) = icon.as_deref().filter(|icon| !inside(icon)) {
+            return Err(format!(
+                "`icon = {icon:?}` is not valid; write a path inside the project, like \"assets/icon.png\""
+            ));
+        }
         let names = app.get("name").and_then(|n| n.as_table_like());
         let mut names: BTreeMap<String, String> = names
             .into_iter()
@@ -165,6 +201,7 @@ impl Manifest {
                 names,
                 languages: languages.map_or_else(|| vec![language.to_owned()], Iterator::collect),
                 language: language.to_owned(),
+                icon: icon.map(PathBuf::from),
             },
             name: name.to_owned(),
             module: module.to_owned(),
@@ -341,6 +378,12 @@ mod tests {
             "[app]\nname = 3\n",
             "[app]\nname = {}\n",
             "[app]\nversion = 1.0\n",
+            "[app]\nicon = 1\n",
+            "[app]\nicon = \"\"\n",
+            "[app]\nicon = \"../icon.png\"\n",
+            "[app]\nicon = \"/icon.png\"\n",
+            "[app]\nicon = \"C:/icon.png\"\n",
+            "[app]\nicon = 'a\\icon.png'\n",
         ] {
             assert!(parts(wrong).is_err(), "{wrong}");
         }

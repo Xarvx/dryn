@@ -11,4 +11,4 @@ mod window;
 
 pub use jobs::{Answer, Job};
 pub use source::{Executable, show_error};
-pub use window::{App, Backend, Options, PlatformError, Summary, TextCursor, run};
+pub use window::{App, Backend, Icon, Options, PlatformError, Summary, TextCursor, run};

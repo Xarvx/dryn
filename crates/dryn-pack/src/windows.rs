@@ -3,6 +3,7 @@
 //! Windows `.exe`: the payload goes after the end of the executable, where Windows does not
 //! look.
 
+use crate::Icon;
 use editpe::types::{VersionU16, VersionU32};
 use editpe::{Image, VersionInfo, VersionStringTable};
 
@@ -20,6 +21,8 @@ pub struct AppMeta<'a> {
     pub version: &'a str,
     /// Whether it writes to a console instead of opening a window.
     pub console: bool,
+    /// Its icon.
+    pub icon: &'a Icon,
 }
 
 /// Up to four numbers. What follows a `-` or a `+` does not count.
@@ -76,6 +79,9 @@ pub fn windows(
         minor: 0x04b0,
     });
     resources.set_version_info(&info).map_err(|e| wrong(&e))?;
+    let icon = meta.icon.ico().map_err(|e| wrong(&e))?;
+    resources.remove_main_icon().map_err(|e| wrong(&e))?;
+    resources.set_main_icon(icon).map_err(|e| wrong(&e))?;
     image
         .set_resource_directory(resources)
         .map_err(|e| wrong(&e))?;

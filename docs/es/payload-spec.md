@@ -1,4 +1,4 @@
-<!-- source: docs/payload-spec.md | hash: 99fb8c89a48e42d7 -->
+<!-- source: docs/payload-spec.md | hash: d82f6d428a4ec8d8 -->
 
 # Payload y plantillas de Dryn (borrador 0.2)
 
@@ -270,11 +270,11 @@ icons = "res/mipmap-*/ic_launcher.png"
 - Cada versión publica una lista de sumas `SHA256SUMS` firmada.
 - El CLI lleva la clave pública para verificar la firma.
 - La caché local está en `~/.dryn/templates/`. La variable `DRYN_HOME` cambia `~/.dryn`.
-- `cargo xtask template` hace la plantilla de este equipo y la pone ahí, para quien desarrolla Dryn.
+- `cargo xtask template` hace la plantilla de este equipo y la pone ahí, para quien desarrolla Dryn. Con `--archive <carpeta>` escribe además el archivo que se publica.
 - Sin conexión, `dryn export` usa la caché.
 - Si falta una plantilla y no hay red, el CLI lo dice y explica cómo obtenerla.
 
-**[Abierto]** Dónde se publican las plantillas (releases de GitHub u otro lugar).
+**[Decidido]** Las plantillas se publican en las releases de GitHub del repositorio de Dryn (registro 0024).
 **[Abierto]** Tamaño máximo aceptable por plantilla.
 
 ## 7. Detalle por destino
@@ -318,6 +318,8 @@ Reglas precisas **[Decidido]** (registro 0023):
 - `dryn build [proyecto]` deja el `.dpk` en `build/`.
 - Solo se puede exportar un proyecto. Su `dryn.toml` necesita `id` y `version`, de uno a cuatro números.
 - La ventana empieza en 800 x 600. `dryn.toml` todavía no puede cambiarlo.
+- `icon`, en `dryn.toml`, es un PNG cuadrado de 256 a 2048 píxeles por lado, dentro del proyecto. El `.exe` lo lleva en 16, 20, 24, 32, 40, 48, 64 y 256 píxeles. Sin él, la app tiene el icono de Dryn (registro 0024).
+- Por ahora el icono va en el `.exe`, no en el `.dpk`.
 
 **[Riesgo]** Parchear iconos y metadatos del ejecutable de Windows en Rust puro.
 
@@ -462,7 +464,7 @@ pub trait Packager {
 
 - [ ] Windows: ¿overlay o recurso PE?
 - [ ] Crates para ZIP, AXML, firma APK, MSI, squashfs.
-- [ ] Dónde se publican las plantillas.
+- [x] Dónde se publican las plantillas: releases de GitHub (registro 0024).
 - [ ] Tamaño máximo de plantilla y del runtime.
 - [ ] Formato de claves de firma del desarrollador y su almacenamiento.
 - [ ] Actualización del payload sin reinstalar (updates en la app).

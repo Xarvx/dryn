@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: a1f28081a73effad -->
+<!-- source: CLAUDE.md | hash: 505db26e131eecf0 -->
 
 # Dryn
 
@@ -330,7 +330,8 @@ Resumen:
 - Se compila el runtime una vez por versión de Dryn, en CI, para todas las plataformas.
 
 **[Abierto]** Definir qué crates usar para ZIP, firma de APK y MSI.
-**[Abierto]** Definir el flujo de CI que construye y publica las plantillas.
+**[Decidido]** Las plantillas se publican en las releases de GitHub (registro 0024).
+**[Abierto]** Clave que firma las plantillas.
 **[Abierto]** Definir si las plantillas se versionan junto al motor o por separado.
 
 ## 7. Red y datos
@@ -549,7 +550,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [ ] Flujo de desarrollo móvil (adb, instalación por red, iOS).
 - [ ] Registro público de paquetes y su seguridad.
 - [ ] Crates de ZIP, firma de APK y MSI.
-- [ ] CI de plantillas.
+- [ ] CI de plantillas: publica en las releases de GitHub (registro 0024); falta la firma.
 - [x] Arquitectura de render, diseño y animación (borrador en `docs/render-spec.md`).
 - [x] Accesibilidad desde el diseño (puente: AccessKit, registro 0017).
 - [x] Bibliotecas de dibujo, texto y ventanas para escritorio (registro 0017).
@@ -559,6 +560,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] Tareas y el módulo `files` antes de M7 (registro 0021).
 - [x] M3 (UI mínima en escritorio) queda cerrado, con sus reglas de interfaz y `arboard` (registro 0022).
 - [x] Bibliotecas y primeras reglas para empaquetar (registro 0023).
+- [x] `icon` de una app: un PNG cuadrado (registro 0024).
 - [ ] Cómo lleva un valor un evento de un componente.
 - [ ] Nombre del ajuste de proyecto que elige la CPU.
 - [ ] Soporte real de IME y teclado móvil (riesgo alto).
