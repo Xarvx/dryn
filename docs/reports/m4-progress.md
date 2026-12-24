@@ -13,7 +13,7 @@ Date: 2026-12-23. Status: **in progress.**
 - A signed `.exe` finds its app: the signature that follows it is skipped. Tried with `signtool` and a test certificate.
 - Private fields (left from M2): each access says the type of the value. The verifier checks that the field is public or that the function is a method of that type, and the machine checks that the value really is of that type. Creating a `type` with private fields from another file is rejected too.
 - `icon` in `dryn.toml`: the `.exe` and the window show it. Without it, they show a simple icon of Dryn (record 0024).
-- A CI job that makes the template of a tag and leaves it in a draft release. **It has not run yet**: there is no repository on GitHub.
+- A CI job that makes the template of a tag and leaves it in a draft release. It was started by hand and its template works here; publishing a draft has not been tried, because there is no tag yet.
 - Programs carry the C runtime (`crt-static`): without it, the `.exe` asked for `VCRUNTIME140.dll`, which a new Windows does not have.
 
 ## Try it

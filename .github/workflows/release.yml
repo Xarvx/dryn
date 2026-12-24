@@ -20,13 +20,13 @@ jobs:
     env:
       DRYN_HOME: ${{ github.workspace }}\target\dryn-home
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@v7.0.1
       # No cache of compiled files: what is published comes only from this version.
       - name: Install toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - name: Make the template
         run: cargo xtask template --archive target/release-files
-      - uses: actions/upload-artifact@v4.6.2
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: templates
           path: target/release-files/
@@ -40,7 +40,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4.3.0
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: templates
           path: files

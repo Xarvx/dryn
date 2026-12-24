@@ -158,7 +158,7 @@ fn key(
     Some(Input::Event(event))
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
 
@@ -172,7 +172,6 @@ mod tests {
         key(&WinitKey::Named(key_name), place, None, repeat, modifiers)
     }
 
-    #[cfg(not(target_os = "macos"))]
     #[test]
     fn shortcuts_and_letters() {
         let none = ModifiersState::empty();

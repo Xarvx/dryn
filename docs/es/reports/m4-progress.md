@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m4-progress.md | hash: 06af57efb6ad760b -->
+<!-- source: docs/reports/m4-progress.md | hash: 4d11e53034e0cf21 -->
 
 # Avance de M4
 
@@ -15,7 +15,7 @@ Fecha: 2026-12-23. Estado: **en curso.**
 - Un `.exe` firmado encuentra su app: se salta la firma que va detrás. Probado con `signtool` y un certificado de prueba.
 - Campos privados (pendiente de M2): cada acceso dice el tipo del valor. El verificador comprueba que el campo sea público o que la función sea un método de ese tipo, y la máquina comprueba que el valor sea de verdad de ese tipo. También se rechaza crear desde otro archivo un `type` con campos privados.
 - `icon` en `dryn.toml`: lo muestran el `.exe` y la ventana. Sin él, muestran un icono sencillo de Dryn (registro 0024).
-- Un trabajo de CI que hace la plantilla de una etiqueta y la deja en una release en borrador. **Aún no se ha ejecutado**: no hay repositorio en GitHub.
+- Un trabajo de CI que hace la plantilla de una etiqueta y la deja en una release en borrador. Se lanzó a mano y su plantilla funciona aquí; publicar un borrador no se ha probado, porque aún no hay ninguna etiqueta.
 - Los programas llevan dentro el runtime de C (`crt-static`): sin él, el `.exe` pedía `VCRUNTIME140.dll`, que un Windows nuevo no tiene.
 
 ## Pruébalo
