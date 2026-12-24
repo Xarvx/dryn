@@ -14,7 +14,7 @@ use dryn_pack::{
 };
 use dryn_vm::BYTECODE_VERSION;
 
-use crate::project;
+use crate::{download, project};
 
 /// The name of the app as the name of a file that every system accepts.
 fn file_name(name: &str) -> String {
@@ -112,13 +112,15 @@ fn dpk(project: &str) -> Result<(PathBuf, usize), String> {
 fn template(target: Target) -> Result<Template, String> {
     let home = dryn_pack::home().ok_or("cannot find your user folder; set `DRYN_HOME`")?;
     let folder = dryn_pack::folder(&home, target);
-    Template::load(&folder, target, BYTECODE_VERSION).map_err(|e| match e {
-        TemplateError::Missing(_) => format!(
-            "{e}\n  help: templates cannot be downloaded yet; in the repository of Dryn, run \
-             `cargo xtask template`"
-        ),
-        e => e.to_string(),
-    })
+    let load = || Template::load(&folder, target, BYTECODE_VERSION);
+    match load() {
+        Err(TemplateError::Missing(_)) => {
+            download::template(&home, target)?;
+            load()
+        }
+        loaded => loaded,
+    }
+    .map_err(|e| e.to_string())
 }
 
 /// Exports the project and returns the file it wrote.

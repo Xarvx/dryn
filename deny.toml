@@ -2,6 +2,14 @@
 # Policy: CLAUDE.md, section "Owner and license".
 
 [graph]
+# Where Dryn runs or will run. Without this, the libraries of the web count too.
+targets = [
+    "x86_64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+    "aarch64-linux-android",
+    "aarch64-apple-ios",
+]
 all-features = true
 
 [advisories]

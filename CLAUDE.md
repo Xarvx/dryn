@@ -329,7 +329,7 @@ Summary:
 
 **[Open]** Define which crates to use for ZIP, APK signing and MSI.
 **[Decided]** Templates are published in GitHub releases (record 0024).
-**[Open]** Signing key of the templates.
+**[Decided]** One Ed25519 key, kept in GitHub, signs the templates. `dryn export` checks it (record 0025).
 **[Open]** Define whether templates are versioned with the engine or separately.
 
 ## 7. Network and data
@@ -549,7 +549,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [ ] Mobile development flow (adb, network install, iOS).
 - [ ] Public package registry and its security.
 - [ ] ZIP, APK signing and MSI crates.
-- [ ] Template CI: publishes in GitHub releases (record 0024); signing is missing.
+- [x] Template CI: publishes signed templates in GitHub releases (records 0024 and 0025).
 - [x] Render, layout and animation architecture (draft in `docs/render-spec.md`).
 - [x] Accessibility by design (bridge: AccessKit, record 0017).
 - [x] Drawing, text and window libraries for desktop (record 0017).

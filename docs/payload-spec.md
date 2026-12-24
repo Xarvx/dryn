@@ -266,7 +266,7 @@ icons = "res/mipmap-*/ic_launcher.png"
 - A CI pipeline builds the templates of each version.
 - Each template is one file: `dryn-template-<version>-<target>-<profile>.tar.zst`.
 - Each version publishes a signed `SHA256SUMS` list.
-- The CLI carries the public key to verify the signature.
+- The signature is `SHA256SUMS.sig` (Ed25519). The CLI carries the public key to verify it (record 0025).
 - The local cache is at `~/.dryn/templates/`. The variable `DRYN_HOME` changes `~/.dryn`.
 - `cargo xtask template` makes the template of this computer and puts it there, for whoever develops Dryn. With `--archive <folder>` it also writes the file to publish.
 - Without a connection, `dryn export` uses the cache.

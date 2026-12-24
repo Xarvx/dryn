@@ -3,3 +3,5 @@
 *.jpg binary
 *.ico binary
 *.dpk binary
+*.pub binary
+*.sig binary

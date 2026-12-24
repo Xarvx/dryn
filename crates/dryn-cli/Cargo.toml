@@ -15,7 +15,11 @@ dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
 dryn-runtime = { path = "../dryn-runtime", version = "0.0.0" }
 dryn-vm = { path = "../dryn-vm", version = "0.0.0" }
 dryn-dscript = { path = "../dryn-dscript", version = "0.0.0" }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
 toml_edit = { version = "0.25.22", default-features = false, features = ["parse"] }
+
+[dev-dependencies]
+aws-lc-rs = "1"
 
 [lints]
 workspace = true

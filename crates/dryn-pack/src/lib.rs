@@ -14,6 +14,9 @@ pub use dpk::{Kind, Manifest, Payload, PayloadError, Size, Versions, Window, wri
 #[cfg(feature = "export")]
 pub use icon::{Icon, IconError, MAX_SIDE, MIN_SIDE};
 #[cfg(feature = "export")]
-pub use template::{Target, Template, TemplateError, archive, folder, home, seal};
+pub use template::{
+    Published, TEMPLATES_KEY, Target, Template, TemplateError, archive, archive_name, folder, home,
+    install, seal,
+};
 #[cfg(feature = "export")]
 pub use windows::{AppMeta, WindowsError, windows};

@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 505db26e131eecf0 -->
+<!-- source: CLAUDE.md | hash: 576fa093306617df -->
 
 # Dryn
 
@@ -331,7 +331,7 @@ Resumen:
 
 **[Abierto]** Definir qué crates usar para ZIP, firma de APK y MSI.
 **[Decidido]** Las plantillas se publican en las releases de GitHub (registro 0024).
-**[Abierto]** Clave que firma las plantillas.
+**[Decidido]** Una clave Ed25519, guardada en GitHub, firma las plantillas. `dryn export` la comprueba (registro 0025).
 **[Abierto]** Definir si las plantillas se versionan junto al motor o por separado.
 
 ## 7. Red y datos
@@ -550,7 +550,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [ ] Flujo de desarrollo móvil (adb, instalación por red, iOS).
 - [ ] Registro público de paquetes y su seguridad.
 - [ ] Crates de ZIP, firma de APK y MSI.
-- [ ] CI de plantillas: publica en las releases de GitHub (registro 0024); falta la firma.
+- [x] CI de plantillas: publica plantillas firmadas en las releases de GitHub (registros 0024 y 0025).
 - [x] Arquitectura de render, diseño y animación (borrador en `docs/render-spec.md`).
 - [x] Accesibilidad desde el diseño (puente: AccessKit, registro 0017).
 - [x] Bibliotecas de dibujo, texto y ventanas para escritorio (registro 0017).

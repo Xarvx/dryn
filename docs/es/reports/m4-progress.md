@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m4-progress.md | hash: 4d11e53034e0cf21 -->
+<!-- source: docs/reports/m4-progress.md | hash: 58ae03569e61bc1d -->
 
 # Avance de M4
 
@@ -16,6 +16,7 @@ Fecha: 2026-12-23. Estado: **en curso.**
 - Campos privados (pendiente de M2): cada acceso dice el tipo del valor. El verificador comprueba que el campo sea público o que la función sea un método de ese tipo, y la máquina comprueba que el valor sea de verdad de ese tipo. También se rechaza crear desde otro archivo un `type` con campos privados.
 - `icon` en `dryn.toml`: lo muestran el `.exe` y la ventana. Sin él, muestran un icono sencillo de Dryn (registro 0024).
 - Un trabajo de CI que hace la plantilla de una etiqueta y la deja en una release en borrador. Se lanzó a mano y su plantilla funciona aquí; publicar un borrador no se ha probado, porque aún no hay ninguna etiqueta.
+- `dryn export` descarga la plantilla la primera vez y comprueba su firma (registro 0025).
 - Los programas llevan dentro el runtime de C (`crt-static`): sin él, el `.exe` pedía `VCRUNTIME140.dll`, que un Windows nuevo no tiene.
 
 ## Pruébalo
@@ -51,6 +52,7 @@ Copiado solo a una carpeta vacía, abre y cierra bien. Si cambia un byte de la a
 - AppImage.
 - `dryn inspect --json`.
 - Firmar desde `dryn export`. Por ahora hace falta una herramienta externa, como `signtool`.
-- Firmar las plantillas y descargarlas desde `dryn export`.
+- El comando `dryn templates`.
+- Descargar una plantilla de GitHub de verdad: solo se ha probado con un servidor local, porque aún no hay ninguna versión publicada.
 - Plantillas `dev`, el nombre de la app en varios idiomas, y fuzzing con `cargo-fuzz`.
 - El `.exe` no se ha probado en otro equipo ni con un antivirus. Sin firma, Windows puede avisar al descargarlo.

@@ -16,6 +16,8 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_dryn");
 
 fn dryn(home: &Path, args: &[&str]) -> (bool, String) {
     let mut command = Command::new(PROGRAM);
+    // Tests never reach the network: nobody answers at this proxy.
+    command.env("HTTPS_PROXY", "http://127.0.0.1:9");
     let output = command.args(args).env("DRYN_HOME", home).output().unwrap();
     let errors = String::from_utf8(output.stderr).unwrap();
     (output.status.success(), errors)
@@ -45,7 +47,8 @@ fn the_same_project_gives_the_same_file() {
     let export = || dryn(&home, &["export", "windows", project_text]);
 
     let (ok, errors) = export();
-    assert!(!ok && errors.contains("xtask template"), "{errors}");
+    assert!(!ok && errors.contains("check the connection"), "{errors}");
+    assert!(!home.exists());
 
     let template = dryn_pack::folder(&home, Target::WindowsX64);
     let program = std::fs::read(PROGRAM).unwrap();

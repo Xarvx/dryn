@@ -2,6 +2,7 @@
 
 //! The `dryn` command line interface.
 
+mod download;
 mod export;
 mod project;
 

@@ -37,9 +37,12 @@ jobs:
     if: github.event_name == 'push'
     needs: template
     runs-on: ubuntu-24.04
+    # Has the key that signs, and only gives it to tags of versions.
+    environment: release
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v8.0.2
         with:
           name: templates
@@ -50,7 +53,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          KEY: ${{ secrets.TEMPLATE_SIGNING_KEY }}
         run: |
+          # The template looks for the tag of its own version.
+          test -f "files/dryn-template-${TAG#v}-windows-x64-release.tar.zst"
           cd files
           sha256sum *.tar.zst > SHA256SUMS
+          (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem")
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in SHA256SUMS -out SHA256SUMS.sig
+          rm "$RUNNER_TEMP/key.pem"
+          # With the key that `dryn` carries: a wrong secret must not publish anything.
+          { printf '302a300506032b6570032100' | xxd -r -p; cat ../crates/dryn-pack/assets/templates.pub; } > "$RUNNER_TEMP/public.der"
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/public.der" -in SHA256SUMS -sigfile SHA256SUMS.sig
           gh release create "$TAG" --draft --verify-tag --title "Dryn $TAG" --generate-notes *

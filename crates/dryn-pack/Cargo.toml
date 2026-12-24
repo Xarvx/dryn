@@ -10,10 +10,11 @@ publish = false
 
 [features]
 # What `dryn export` needs. The runtime only reads payloads.
-export = ["dep:editpe", "dep:png", "dep:sha2", "dep:tar", "dep:toml_edit"]
+export = ["dep:editpe", "dep:png", "dep:aws-lc-rs", "dep:sha2", "dep:tar", "dep:toml_edit"]
 
 [dependencies]
 dryn-core = { path = "../dryn-core", version = "0.0.0" }
+aws-lc-rs = { version = "1", optional = true }
 blake3 = "1.8"
 ciborium = "0.2"
 crc32fast = "1.5"

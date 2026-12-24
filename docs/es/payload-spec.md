@@ -1,4 +1,4 @@
-<!-- source: docs/payload-spec.md | hash: d82f6d428a4ec8d8 -->
+<!-- source: docs/payload-spec.md | hash: 4e61a3b90d8a8f7a -->
 
 # Payload y plantillas de Dryn (borrador 0.2)
 
@@ -268,7 +268,7 @@ icons = "res/mipmap-*/ic_launcher.png"
 - Una canalización de CI construye las plantillas de cada versión.
 - Cada plantilla es un archivo: `dryn-template-<versión>-<destino>-<perfil>.tar.zst`.
 - Cada versión publica una lista de sumas `SHA256SUMS` firmada.
-- El CLI lleva la clave pública para verificar la firma.
+- La firma es `SHA256SUMS.sig` (Ed25519). El CLI lleva la clave pública para verificarla (registro 0025).
 - La caché local está en `~/.dryn/templates/`. La variable `DRYN_HOME` cambia `~/.dryn`.
 - `cargo xtask template` hace la plantilla de este equipo y la pone ahí, para quien desarrolla Dryn. Con `--archive <carpeta>` escribe además el archivo que se publica.
 - Sin conexión, `dryn export` usa la caché.

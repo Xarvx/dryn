@@ -2,7 +2,7 @@
 
 //! Templates: the runtime, already compiled, that an app is put into.
 
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -10,6 +10,16 @@ use sha2::{Digest, Sha256};
 const SUMS: &str = "SHA256SUMS";
 const DESCRIPTOR: &str = "template.toml";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
+const EXECUTABLE: &str = "base/app.exe";
+
+/// Everything in a published template, and nothing else.
+const FILES: [&str; 4] = [SUMS, LICENSES, EXECUTABLE, DESCRIPTOR];
+
+/// Largest file of a template, so that a small download cannot fill the memory.
+const MAX_FILE: u64 = 256 * 1024 * 1024;
+
+/// The key that signs the published templates. Its secret half is not in the repository.
+pub const TEMPLATES_KEY: &[u8; 32] = include_bytes!("../assets/templates.pub");
 
 /// Why a template cannot be used.
 #[derive(Debug, thiserror::Error)]
@@ -28,6 +38,9 @@ pub enum TemplateError {
     /// A file is not the one that was published.
     #[error("the template is damaged: {0}")]
     Damaged(String),
+    /// The list of hashes was not signed with the expected key.
+    #[error("the template is not signed by Dryn")]
+    Signature,
     /// It cannot hold this app.
     #[error("the template is for another version of Dryn: {0}")]
     Version(String),
@@ -58,14 +71,15 @@ pub fn home() -> Option<PathBuf> {
         .or_else(|| Some(std::env::home_dir()?.join(".dryn")))
 }
 
+fn name(target: Target) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    format!("template-{version}-{}-release", target.name())
+}
+
 /// The folder of a template inside [`home`].
 #[must_use]
 pub fn folder(home: &Path, target: Target) -> PathBuf {
-    home.join("templates").join(format!(
-        "template-{}-{}-release",
-        env!("CARGO_PKG_VERSION"),
-        target.name()
-    ))
+    home.join("templates").join(name(target))
 }
 
 fn read(path: PathBuf) -> Result<Vec<u8>, TemplateError> {
@@ -107,7 +121,7 @@ pub fn seal(
     let mut sums = String::new();
     for (name, bytes) in [
         (LICENSES, licenses.as_bytes()),
-        ("base/app.exe", executable),
+        (EXECUTABLE, executable),
         (DESCRIPTOR, descriptor.as_bytes()),
     ] {
         std::fs::write(folder.join(name), bytes)?;
@@ -124,12 +138,10 @@ pub fn seal(
 /// Returns an error if a file cannot be read or compressed.
 pub fn archive(home: &Path, target: Target) -> io::Result<(String, Vec<u8>)> {
     let folder = folder(home, target);
-    let name = folder
-        .file_name()
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let name = name(target);
     let encoder = zstd::Encoder::new(Vec::new(), 19)?;
     let mut tar = tar::Builder::new(encoder);
-    for file in [SUMS, LICENSES, "base/app.exe", DESCRIPTOR] {
+    for file in FILES {
         let bytes = std::fs::read(folder.join(file))?;
         let mut header = tar::Header::new_gnu();
         header.set_size(bytes.len() as u64);
@@ -137,7 +149,101 @@ pub fn archive(home: &Path, target: Target) -> io::Result<(String, Vec<u8>)> {
         tar.append_data(&mut header, format!("{name}/{file}"), bytes.as_slice())?;
     }
     let bytes = tar.into_inner()?.finish()?;
-    Ok((format!("dryn-{name}.tar.zst"), bytes))
+    Ok((archive_name(target), bytes))
+}
+
+/// The name that [`archive`] gives to a template.
+#[must_use]
+pub fn archive_name(target: Target) -> String {
+    format!("dryn-{}.tar.zst", name(target))
+}
+
+/// What a version publishes about one template.
+#[derive(Debug, Clone, Copy)]
+pub struct Published<'a> {
+    /// The list of hashes, as `sha256sum` writes it.
+    pub sums: &'a [u8],
+    /// The Ed25519 signature of that list.
+    pub signature: &'a [u8],
+    /// The template, as [`archive`] makes it.
+    pub archive: &'a [u8],
+}
+
+/// Puts a published template where [`Template::load`] finds it, if it was signed with `key`.
+///
+/// # Errors
+///
+/// Returns a [`TemplateError`] if it is not signed, is damaged or cannot be written. Then nothing
+/// is left behind.
+pub fn install(
+    home: &Path,
+    target: Target,
+    key: &[u8],
+    published: Published<'_>,
+) -> Result<(), TemplateError> {
+    use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
+    // Nothing is looked at before this.
+    UnparsedPublicKey::new(&ED25519, key)
+        .verify(published.sums, published.signature)
+        .map_err(|_| TemplateError::Signature)?;
+    // The name has the version, so an old template cannot take the place of a new one.
+    let archive = archive_name(target);
+    let damaged = || TemplateError::Damaged(archive.clone());
+    let sums = std::str::from_utf8(published.sums).map_err(|_| damaged())?;
+    if expected(sums, &archive) != Some(sum(published.archive).as_str()) {
+        return Err(damaged());
+    }
+    let files = unpack(target, published.archive).map_err(|_| damaged())?;
+
+    let place = folder(home, target);
+    let temporary = place.with_extension(format!("tmp{}", std::process::id()));
+    let written = std::fs::create_dir_all(temporary.join("base"))
+        .and_then(|()| {
+            files
+                .iter()
+                .try_for_each(|(name, bytes)| std::fs::write(temporary.join(name), bytes))
+        })
+        .and_then(|()| std::fs::rename(&temporary, &place));
+    written.map_err(|error| {
+        // It may not exist.
+        let _ = std::fs::remove_dir_all(&temporary);
+        TemplateError::Io { path: place, error }
+    })
+}
+
+/// The files of a published template. Names never become paths: only the known ones pass.
+fn unpack(target: Target, archive: &[u8]) -> io::Result<Vec<(&'static str, Vec<u8>)>> {
+    let folder = name(target);
+    let mut files = Vec::new();
+    for entry in tar::Archive::new(zstd::Decoder::new(archive)?).entries()? {
+        let entry = entry?;
+        let path = entry.path_bytes().into_owned();
+        let known = FILES
+            .into_iter()
+            .find(|file| format!("{folder}/{file}").as_bytes() == path)
+            .filter(|file| files.iter().all(|(name, _)| name != file));
+        let Some(known) = known.filter(|_| entry.header().entry_type().is_file()) else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        if entry.size() > MAX_FILE {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        let mut bytes = Vec::new();
+        entry.take(MAX_FILE).read_to_end(&mut bytes)?;
+        files.push((known, bytes));
+    }
+    if files.len() == FILES.len() {
+        Ok(files)
+    } else {
+        Err(io::ErrorKind::UnexpectedEof.into())
+    }
+}
+
+/// The hash of a file in a list of `sha256sum`.
+fn expected<'a>(sums: &'a str, file: &str) -> Option<&'a str> {
+    sums.lines()
+        .filter_map(|line| line.split_once("  "))
+        .find_map(|(hash, name)| (name == file).then_some(hash))
 }
 
 /// A template that has been checked.
@@ -167,12 +273,8 @@ impl Template {
         let sums = String::from_utf8(read(folder.join(SUMS))?).map_err(|_| damaged(SUMS))?;
         // Only what is in the list is used.
         let file = |name: &str| {
-            let expected = sums
-                .lines()
-                .filter_map(|line| line.split_once("  "))
-                .find_map(|(hash, file)| (file == name).then_some(hash));
             let bytes = read(folder.join(name))?;
-            if expected == Some(sum(&bytes).as_str()) {
+            if expected(&sums, name) == Some(sum(&bytes).as_str()) {
                 Ok(bytes)
             } else {
                 Err(damaged(name))
@@ -213,6 +315,87 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn only_a_signed_template_is_installed() {
+        use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
+        let home = std::env::temp_dir().join(format!("dryn-install-{}", std::process::id()));
+        let target = Target::WindowsX64;
+        let author = home.join("author");
+        seal(&folder(&author, target), target, 1, b"MZ", "MIT").unwrap();
+        let (name, bytes) = archive(&author, target).unwrap();
+        let keys = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let key = keys.public_key().as_ref();
+        let user = home.join("user");
+        let put = |key: &[u8], sums: &str, signed: &str, archive: &[u8]| {
+            let signature = keys.sign(signed.as_bytes());
+            let published = Published {
+                sums: sums.as_bytes(),
+                signature: signature.as_ref(),
+                archive,
+            };
+            install(&user, target, key, published)
+        };
+        let list = |bytes: &[u8]| format!("{}  {name}\n", sum(bytes));
+        let good = list(&bytes);
+
+        // Signed by somebody else, or another list.
+        let other = put(TEMPLATES_KEY, &good, &good, &bytes);
+        assert!(matches!(other, Err(TemplateError::Signature)));
+        let changed = put(key, &list(b"x"), &good, b"x");
+        assert!(matches!(changed, Err(TemplateError::Signature)));
+        // Signed, but it is another file, a template of another version or not a template.
+        let old = good.replace("template-", "template-9");
+        for (sums, archive) in [(&good, &bytes[1..]), (&old, &bytes), (&list(b"x"), b"x")] {
+            let result = put(key, sums, sums, archive);
+            assert!(matches!(result, Err(TemplateError::Damaged(_))), "{sums}");
+        }
+        assert!(!user.exists());
+
+        put(key, &good, &good, &bytes).unwrap();
+        let place = folder(&user, target);
+        assert_eq!(Template::load(&place, target, 1).unwrap().executable, b"MZ");
+        assert_eq!(
+            std::fs::read_dir(user.join("templates")).unwrap().count(),
+            1
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_template_has_only_its_own_files() {
+        let target = Target::WindowsX64;
+        let folder = name(target);
+        let pack = |names: &[String]| {
+            let mut tar = tar::Builder::new(zstd::Encoder::new(Vec::new(), 1).unwrap());
+            for name in names {
+                let mut header = tar::Header::new_gnu();
+                // Written by hand: the library refuses names such as `..`.
+                header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+                header.set_size(1);
+                header.set_cksum();
+                tar.append(&header, &b"x"[..]).unwrap();
+            }
+            tar.into_inner().unwrap().finish().unwrap()
+        };
+        let all = FILES.map(|file| format!("{folder}/{file}")).to_vec();
+        assert_eq!(unpack(target, &pack(&all)).unwrap().len(), 4);
+        assert!(unpack(target, &pack(&all[1..])).is_err());
+        for extra in ["../evil", "/evil", "C:/evil", &all[0]] {
+            let names = [&all[..], &[extra.to_owned()]].concat();
+            assert!(unpack(target, &pack(&names)).is_err(), "{extra}");
+        }
+    }
+
+    #[test]
+    fn the_key_of_dryn_reads_what_openssl_signs() {
+        let key = aws_lc_rs::signature::UnparsedPublicKey::new(
+            &aws_lc_rs::signature::ED25519,
+            TEMPLATES_KEY,
+        );
+        let signature = include_bytes!("../tests/openssl.sig");
+        assert!(key.verify(b"Dryn templates\n", signature).is_ok());
+    }
 
     #[test]
     fn a_template_is_checked() {
