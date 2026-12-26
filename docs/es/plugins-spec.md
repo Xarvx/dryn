@@ -1,4 +1,4 @@
-<!-- source: docs/plugins-spec.md | hash: 067fc8f7881b6700 -->
+<!-- source: docs/plugins-spec.md | hash: f5512be45eed3d63 -->
 
 # Extensiones nativas (plugins) de Dryn (borrador 0.2)
 

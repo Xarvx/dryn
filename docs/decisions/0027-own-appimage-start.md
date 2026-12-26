@@ -19,7 +19,7 @@ Technical details, chosen by the development agent:
 - The image is not compressed and holds four small files. Dryn writes it with about 100 lines of its own instead of a library: `backhand`, the one of prototype S3, would bring several packages to use a small part of them.
 - `id` in `dryn.toml` is checked when an app is packed, because it gives names to files. It has two or more parts joined with `.`, and each one starts with a letter and has letters without accents, digits, `-` or `_`.
 - The window tells the system the `id` of its app. Linux finds its icon with it.
-- Programs are compiled as one piece (`lto = "fat"` and `codegen-units = 1`). They are a fifth smaller and it takes no longer.
+- Programs are compiled as one piece (`lto = "fat"` and `codegen-units = 1`). They are a fifth smaller. GitHub, which makes what is published, takes the same time; a small computer takes longer.
 
 ## Alternatives
 

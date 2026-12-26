@@ -1,4 +1,4 @@
-<!-- source: docs/payload-spec.md | hash: b53ae54d3072660f -->
+<!-- source: docs/payload-spec.md | hash: 2d86243507e5eef2 -->
 
 # Payload y plantillas de Dryn (borrador 0.2)
 

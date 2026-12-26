@@ -1,4 +1,4 @@
-<!-- source: docs/tooling-spec.md | hash: 17761571ded65a65 -->
+<!-- source: docs/tooling-spec.md | hash: fb5c07530e81dcb8 -->
 
 # Herramientas del desarrollador de Dryn (borrador 0.2)
 
