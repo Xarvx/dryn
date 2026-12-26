@@ -39,7 +39,8 @@ fn run(name: &str, source: &str) -> (bool, String, String) {
     let app = [std::fs::read(&path).unwrap(), payload].concat();
     std::fs::write(&path, app).unwrap();
     let output = Command::new(&path).output().unwrap();
-    std::fs::remove_file(path).unwrap();
+    // Windows may still be looking at it. The next run writes over it.
+    let _ = std::fs::remove_file(path);
     let text = |bytes| String::from_utf8(bytes).unwrap().replace("\r\n", "\n");
     let (out, err) = (text(output.stdout), text(output.stderr));
     (output.status.success(), out, err)
