@@ -45,9 +45,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 
 /// A project, compiled and packed.
 struct Packed {
-    title: String,
-    version: String,
-    console: bool,
+    app: Manifest,
     icon: Icon,
     payload: Vec<u8>,
 }
@@ -70,7 +68,7 @@ fn pack(project: &str) -> Result<Packed, String> {
     let manifest = Manifest {
         app_id: id,
         name: app.names,
-        version: version.clone(),
+        version,
         entry: match &entry.component {
             Some(component) => format!("{}.{component}", entry.module),
             None => entry.module.clone(),
@@ -84,12 +82,10 @@ fn pack(project: &str) -> Result<Packed, String> {
         limit: 0,
     };
     let entries = [(Kind::Bytecode, "bytecode/app", code.as_slice())];
-    let payload =
-        dryn_pack::write(manifest, BYTECODE_VERSION, &entries).map_err(|e| e.to_string())?;
+    let payload = dryn_pack::write(manifest.clone(), BYTECODE_VERSION, &entries)
+        .map_err(|e| format!("{project}: {e}"))?;
     Ok(Packed {
-        title: entry.title,
-        version,
-        console,
+        app: manifest,
         icon,
         payload,
     })
@@ -104,7 +100,7 @@ fn dpk(project: &str) -> Result<(PathBuf, usize), String> {
     let packed = pack(project)?;
     let folder = Path::new(project).join("build");
     create_folder(&folder)?;
-    let path = folder.join(format!("{}.dpk", file_name(&packed.title)));
+    let path = folder.join(format!("{}.dpk", file_name(packed.app.title())));
     write(&path, &packed.payload)?;
     Ok((path, packed.payload.len()))
 }
@@ -124,27 +120,40 @@ fn template(target: Target) -> Result<Template, String> {
 }
 
 /// Exports the project and returns the file it wrote.
-fn windows(project: &str) -> Result<(PathBuf, usize), String> {
+fn app(target: Target, project: &str) -> Result<(PathBuf, usize), String> {
     let packed = pack(project)?;
-    let template = template(Target::WindowsX64)?;
+    let template = template(target)?;
     let meta = AppMeta {
-        name: &packed.title,
-        version: &packed.version,
-        console: packed.console,
+        app: &packed.app,
         icon: &packed.icon,
     };
-    let app = dryn_pack::windows(&template.executable, &packed.payload, meta)
-        .map_err(|e| e.to_string())?;
+    let (system, ending, app) = match target {
+        Target::WindowsX64 => {
+            let app = dryn_pack::windows(&template.executable, &packed.payload, meta);
+            ("windows", "exe", app)
+        }
+        Target::LinuxX64 => {
+            let app = dryn_pack::appimage(&template.executable, &packed.payload, meta);
+            ("linux", "AppImage", app)
+        }
+    };
+    let app = app.map_err(|e| e.to_string())?;
     // What was written can be read again.
     Payload::open(Box::new(app.clone()), BYTECODE_VERSION)
         .and_then(|payload| payload.read("bytecode/app"))
         .map_err(|e| format!("the result is not valid: {e}"))?;
 
-    let folder = Path::new(project).join("build").join("windows");
+    let folder = Path::new(project).join("build").join(system);
     create_folder(&folder)?;
     write(&folder.join("THIRD-PARTY-LICENSES.txt"), &template.licenses)?;
-    let path = folder.join(format!("{}.exe", file_name(&packed.title)));
+    let path = folder.join(format!("{}.{ending}", file_name(packed.app.title())));
     write(&path, &app)?;
+    #[cfg(unix)]
+    if target == Target::LinuxX64 {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
     Ok((path, app.len()))
 }
 
@@ -179,11 +188,22 @@ pub(crate) fn build(project: &str) -> ExitCode {
 
 pub(crate) fn export(target: &str, project: &str) -> ExitCode {
     let started = Instant::now();
-    if target != "windows" {
-        eprintln!("dryn: cannot export to `{target}` yet; use `windows`");
-        return ExitCode::from(2);
+    let target = match target {
+        "windows" => Target::WindowsX64,
+        "linux" => Target::LinuxX64,
+        _ => {
+            eprintln!("dryn: cannot export to `{target}` yet; use `windows` or `linux`");
+            return ExitCode::from(2);
+        }
+    };
+    let result = app(target, project);
+    // The files of Windows do not say whether they can run.
+    let forbidden = cfg!(windows) && target == Target::LinuxX64 && result.is_ok();
+    let code = report(started, result);
+    if forbidden {
+        println!("  in Linux, allow it to run first: chmod +x *.AppImage");
     }
-    report(started, windows(project))
+    code
 }
 
 /// Text from a file that may be hostile, without what could control the terminal.

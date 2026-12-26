@@ -306,7 +306,7 @@ WASM plugins (after 1.0) do offer real isolation.
 |---|---|
 | Android | `lib/<abi>/libmy_extension.so` inside the APK |
 | Windows | Next to the executable, inside the installer |
-| Linux AppImage | Inside the image |
+| Linux AppImage | **[Open]** Nothing opens the image (record 0027) |
 | macOS | `Contents/Frameworks/` |
 | iOS | **Dynamic loading is not allowed.** Requires full compilation |
 

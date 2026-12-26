@@ -33,8 +33,8 @@ const USAGE: &str = "usage:
   dryn check [file.ds | project]...
   dryn fmt [--check] [file.ds | folder]...
   dryn build [project]
-  dryn export windows [project]
-  dryn inspect <file.dpk | app.exe>
+  dryn export <windows | linux> [project]
+  dryn inspect <file.dpk | exported app>
   dryn --version";
 
 fn read(path: &str) -> Result<String, String> {
@@ -85,6 +85,7 @@ struct Built {
     program: dryn_vm::Program,
     files: Vec<String>,
     title: String,
+    id: Option<String>,
 }
 
 impl Built {
@@ -121,6 +122,7 @@ fn build(entry: &Entry) -> Result<Built, String> {
         program,
         files,
         title: entry.title.clone(),
+        id: entry.app.as_ref().and_then(|app| app.id.clone()),
     })
 }
 
@@ -197,6 +199,7 @@ fn run(entry: &Entry) -> Outcome {
 /// Shows the app and waits until its window closes.
 fn open(built: &Built, icon: &Icon) -> ExitCode {
     let options = dryn_platform::Options {
+        id: built.id.clone(),
         title: built.title.clone(),
         width: WINDOW.0,
         height: WINDOW.1,

@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Zlib
 
-//! `dryn export` with the real binary. Any valid executable serves as the template.
+//! `dryn export` with the real binary. It serves as the template of its own system.
 
 // Tests fail by panicking.
 #![allow(clippy::unwrap_used)]
-#![cfg(windows)]
+// macOS is not a target yet.
+#![cfg(any(windows, target_os = "linux"))]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,6 +14,12 @@ use dryn_pack::{Payload, Target};
 use dryn_vm::{BYTECODE_VERSION, Program};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_dryn");
+
+/// What this system exports to: its name, and the ending of its files.
+#[cfg(windows)]
+const OWN: (Target, &str, &str) = (Target::WindowsX64, "windows", "exe");
+#[cfg(target_os = "linux")]
+const OWN: (Target, &str, &str) = (Target::LinuxX64, "linux", "AppImage");
 
 fn dryn(home: &Path, args: &[&str]) -> (bool, String) {
     let mut command = Command::new(PROGRAM);
@@ -44,23 +51,18 @@ fn the_same_project_gives_the_same_file() {
     let manifest = include_str!("../../../examples/notes/dryn.toml");
     std::fs::write(project.join("dryn.toml"), manifest).unwrap();
     let project_text = project.to_str().unwrap();
-    let export = || dryn(&home, &["export", "windows", project_text]);
+    let (target, system, ending) = OWN;
+    let export = || dryn(&home, &["export", system, project_text]);
 
     let (ok, errors) = export();
     assert!(!ok && errors.contains("check the connection"), "{errors}");
     assert!(!home.exists());
 
-    let template = dryn_pack::folder(&home, Target::WindowsX64);
+    let template = dryn_pack::folder(&home, target);
     let program = std::fs::read(PROGRAM).unwrap();
-    dryn_pack::seal(
-        &template,
-        Target::WindowsX64,
-        BYTECODE_VERSION,
-        &program,
-        "MIT",
-    )
-    .unwrap();
-    let result = project.join("build/windows/Bloc de notas.exe");
+    dryn_pack::seal(&template, target, BYTECODE_VERSION, &program, "MIT").unwrap();
+    let build = project.join("build").join(system);
+    let result = build.join(format!("Bloc de notas.{ending}"));
     let mut files = Vec::new();
     for _ in 0..2 {
         assert_eq!(export(), (true, String::new()));
@@ -80,7 +82,7 @@ fn the_same_project_gives_the_same_file() {
     let icon = include_bytes!("../../dryn-pack/assets/app.png");
     std::fs::write(project.join("assets/icon.png"), icon).unwrap();
     assert_eq!(export(), (true, String::new()));
-    let licenses = project.join("build/windows/THIRD-PARTY-LICENSES.txt");
+    let licenses = build.join("THIRD-PARTY-LICENSES.txt");
     assert_eq!(std::fs::read(licenses).unwrap(), b"MIT");
 
     let payload = Payload::open(Box::new(files.remove(0)), BYTECODE_VERSION).unwrap();
@@ -125,6 +127,40 @@ fn a_payload_can_be_built_and_inspected() {
     assert!(!ok && text.contains("damaged"), "{text}");
 }
 
+/// A program for Linux can be prepared in any system, and the other way round it would need a real
+/// one for Windows.
+#[test]
+fn an_app_for_linux_does_not_need_linux() {
+    let root = folder("export-linux");
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/main.ds"), "print(1)\n").unwrap();
+    let manifest = "[app]\nid = \"com.example.one\"\nversion = \"1.2.3\"\nname = \"One\"\n";
+    std::fs::write(root.join("dryn.toml"), manifest).unwrap();
+    // The smallest one: a header that says that a list of sections follows, with nothing in it.
+    let mut program = vec![0; 128];
+    program[..6].copy_from_slice(b"\x7fELF\x02\x01");
+    (program[0x28], program[0x3a], program[0x3c]) = (64, 64, 1);
+    let target = Target::LinuxX64;
+    let template = dryn_pack::folder(&root, target);
+    dryn_pack::seal(&template, target, BYTECODE_VERSION, &program, "MIT").unwrap();
+
+    let path = root.to_str().unwrap();
+    assert_eq!(
+        dryn(&root, &["export", "linux", path]),
+        (true, String::new())
+    );
+    let file = root.join("build/linux/One.AppImage");
+    let output = Command::new(PROGRAM).arg("inspect").arg(&file).output();
+    let text = String::from_utf8(output.unwrap().stdout).unwrap();
+    assert!(text.contains("com.example.one"), "{text}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+    }
+}
+
 #[test]
 fn what_is_missing_is_explained() {
     let root = folder("export-wrong");
@@ -133,10 +169,14 @@ fn what_is_missing_is_explained() {
     let path = root.to_str().unwrap();
     let export = |manifest: &str| {
         std::fs::write(root.join("dryn.toml"), manifest).unwrap();
-        dryn(&root, &["export", "windows", path])
+        dryn(&root, &["export", OWN.1, path])
     };
     assert!(export("[app]\nversion = \"1.0\"\n").1.contains("`id`"));
     assert!(export("[app]\nid = \"a.b\"\n").1.contains("`version`"));
+    for id in ["a", "a..b", "a.b/c", "a.1b", "a.\u{f1}", ""] {
+        let errors = export(&format!("[app]\nid = \"{id}\"\nversion = \"1.0\"\n")).1;
+        assert!(errors.contains("com.example.notes"), "{id}: {errors}");
+    }
     let (ok, errors) = dryn(&root, &["export", "amiga", path]);
     assert!(!ok && errors.contains("amiga"));
 }

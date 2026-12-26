@@ -111,7 +111,8 @@ impl Icon {
         out
     }
 
-    fn png(&self, side: u32) -> Result<Vec<u8>, IconError> {
+    /// A PNG of this size.
+    pub(crate) fn png(&self, side: u32) -> Result<Vec<u8>, IconError> {
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, side, side);
         encoder.set_color(png::ColorType::Rgba);

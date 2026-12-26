@@ -282,7 +282,7 @@ Resumen:
 
 - Archivo `.dpk` con cabecera, secciones, índice y cola.
 - Plantillas en perfil `release` y perfil `dev` (con recarga en caliente).
-- Modos de inyección: `asset`, `bundle`, `squashfs`, `overlay`, `sidecar`.
+- Modos de inyección: `asset`, `bundle`, `overlay`, `sidecar`.
 - Salida determinista. Una prueba exporta dos veces y compara bytes.
 - Hay puntos de riesgo técnico marcados **[Riesgo]**. Valídalos con prototipos pequeños primero.
 - Los catálogos de idiomas y los datos regionales recortados viajan en el payload (ver `docs/i18n-spec.md`).
@@ -300,7 +300,7 @@ Resumen:
 | Android `.aab` | AAB base | Inyectar, empaquetar, firmar |
 | Windows `.exe` | Ejecutable base | Inyectar payload, personalizar icono y metadatos, firmar (opcional) |
 | Windows `.msi` | MSI base | Inyectar archivos, generar instalador, firmar (opcional) |
-| Linux AppImage | AppImage base | Reemplazar contenido del sistema de archivos, regenerar imagen |
+| Linux AppImage | Ejecutable base | Inyectar payload, añadir una imagen con el icono y los datos de la app |
 | macOS `.app` / `.dmg` | Bundle base | Inyectar, firmar, notarizar (opcional) |
 | iOS `.ipa` | IPA base | Inyectar, firmar con certificado del usuario |
 
@@ -562,6 +562,8 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [x] M3 (UI mínima en escritorio) queda cerrado, con sus reglas de interfaz y `arboard` (registro 0022).
 - [x] Bibliotecas y primeras reglas para empaquetar (registro 0023).
 - [x] `icon` de una app: un PNG cuadrado (registro 0024).
+- [x] Dryn arranca sus propias AppImage, sin el programa oficial (registro 0027).
+- [ ] Dónde van los plugins nativos en una AppImage (registro 0027).
 - [ ] Cómo lleva un valor un evento de un componente.
 - [ ] Nombre del ajuste de proyecto que elige la CPU.
 - [ ] Soporte real de IME y teclado móvil (riesgo alto).

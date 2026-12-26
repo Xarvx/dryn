@@ -158,19 +158,37 @@ fn major_minor_patch() -> [u16; 3] {
     std::array::from_fn(|_| parts.next().unwrap_or(0))
 }
 
+/// Whether an id is like `com.example.notes`. Systems use it as the name of files, among others.
+fn valid_id(id: &str) -> bool {
+    let valid = |part: &str| {
+        part.starts_with(|c: char| c.is_ascii_alphabetic())
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    };
+    id.len() <= 128 && id.contains('.') && id.split('.').all(valid)
+}
+
 /// Writes a payload. The same input always gives the same bytes. The limit of the manifest is
 /// set to what the entries need.
 ///
 /// # Errors
 ///
-/// Returns an error if a name repeats, is not a plain path with `/`, or is the one of the
-/// manifest.
+/// Returns an error if the id of the app is not like `com.example.notes`, or if a name repeats, is
+/// not a plain path with `/`, or is the one of the manifest.
 pub fn write(
     mut manifest: Manifest,
     bytecode_version: u16,
     entries: &[(Kind, &str, &[u8])],
 ) -> io::Result<Vec<u8>> {
     let wrong = |name: &str| io::Error::other(format!("`{name}` is not a valid name"));
+    let id = &manifest.app_id;
+    if !valid_id(id) {
+        return Err(io::Error::other(format!(
+            "`id = {id:?}` is not valid; write it like \"com.example.notes\", with letters without \
+             accents, digits, `-` and `_`"
+        )));
+    }
     let mut names = BTreeSet::from([MANIFEST]);
     for (_, name, _) in entries {
         let plain = name
@@ -243,15 +261,22 @@ fn bytes<const N: usize>(from: &[u8], at: usize) -> [u8; N] {
     std::array::from_fn(|i| from[at + i])
 }
 
-/// Where the signature of a Windows executable starts, if it has one. It is written after the
-/// payload.
-fn signature(source: &dyn ReadAt) -> Option<u64> {
+/// Where the payload ends if something follows it: the signature of a Windows program, or the list
+/// of sections that closes a Linux one.
+fn end_inside(source: &dyn ReadAt) -> Option<u64> {
     let number = |at: u64| {
         let mut number = [0; 4];
         source.read_at(at, &mut number).ok()?;
         Some(u32::from_le_bytes(number))
     };
-    if number(0)? & 0xffff != 0x5a4d {
+    let first = number(0)?;
+    if first.to_le_bytes() == *b"\x7fELF" {
+        // Of 64 bits, and with the smallest byte of each number first.
+        let known = number(4)? & 0xffff == 0x0102;
+        let list = u64::from(number(0x2c)?) << 32 | u64::from(number(0x28)?);
+        return known.then_some(list);
+    }
+    if first & 0xffff != 0x5a4d {
         return None; // Not `MZ`.
     }
     let pe = u64::from(number(0x3c)?);
@@ -297,7 +322,7 @@ pub struct Payload {
 }
 
 impl Payload {
-    /// Finds the payload at the end of a file and reads its index and its manifest.
+    /// Finds the payload at the end of a file or of a program, and reads its index and its manifest.
     /// `bytecode_version` is the one that can run.
     ///
     /// # Errors
@@ -336,7 +361,7 @@ impl Payload {
         };
         let mut trailer = trailer_at(total)?;
         if !trailer.starts_with(MAGIC_END) {
-            total = signature(&*source)
+            total = end_inside(&*source)
                 .filter(|at| *at < total)
                 .ok_or(PayloadError::Missing)?;
             trailer = trailer_at(total)?;

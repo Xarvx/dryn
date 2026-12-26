@@ -280,7 +280,7 @@ Summary:
 
 - A `.dpk` file with header, sections, index and trailer.
 - Templates in `release` profile and `dev` profile (with hot reload).
-- Injection modes: `asset`, `bundle`, `squashfs`, `overlay`, `sidecar`.
+- Injection modes: `asset`, `bundle`, `overlay`, `sidecar`.
 - Deterministic output. A test exports twice and compares bytes.
 - Technical risk points are marked **[Risk]**. Validate them with small prototypes first.
 - Language catalogs and trimmed regional data travel in the payload (see `docs/i18n-spec.md`).
@@ -298,7 +298,7 @@ Summary:
 | Android `.aab` | Base AAB | Inject, package, sign |
 | Windows `.exe` | Base executable | Inject payload, customize icon and metadata, sign (optional) |
 | Windows `.msi` | Base MSI | Inject files, generate installer, sign (optional) |
-| Linux AppImage | Base AppImage | Replace filesystem content, regenerate image |
+| Linux AppImage | Base executable | Inject payload, add an image with the icon and the app data |
 | macOS `.app` / `.dmg` | Base bundle | Inject, sign, notarize (optional) |
 | iOS `.ipa` | Base IPA | Inject, sign with the user's certificate |
 
@@ -561,6 +561,8 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [x] M3 (minimal desktop UI) is closed, with its UI rules and `arboard` (record 0022).
 - [x] Libraries and first rules for packaging (record 0023).
 - [x] `icon` of an app: one square PNG (record 0024).
+- [x] Dryn starts its own AppImages, without the official program (record 0027).
+- [ ] Where native plugins go in an AppImage (record 0027).
 - [ ] How an event of a component carries a value.
 - [ ] Name of the project setting that chooses the CPU.
 - [ ] Real IME and mobile keyboard support (high risk).

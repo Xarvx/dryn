@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Zlib
 
-//! The runtime with an app at its end, as `dryn export` leaves it.
+//! The runtime with an app, as `dryn export` leaves it.
 
 // Tests fail by panicking.
 #![allow(clippy::unwrap_used)]
@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use dryn_pack::{Kind, Manifest};
+use dryn_pack::{AppMeta, Icon, Kind, Manifest};
 use dryn_vm::BYTECODE_VERSION;
 
 /// What a console program prints once it is in the runtime, and whether it ends well.
@@ -30,14 +30,23 @@ fn run(name: &str, source: &str) -> (bool, String, String) {
         limit: 0,
     };
     let entries = [(Kind::Bytecode, "bytecode/app", code.as_slice())];
-    let payload = dryn_pack::write(manifest, BYTECODE_VERSION, &entries).unwrap();
+    let payload = dryn_pack::write(manifest.clone(), BYTECODE_VERSION, &entries).unwrap();
 
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(file);
     // A copy keeps the permission to run.
     std::fs::copy(env!("CARGO_BIN_EXE_dryn-runtime"), &path).unwrap();
-    let app = [std::fs::read(&path).unwrap(), payload].concat();
-    std::fs::write(&path, app).unwrap();
+    let template = std::fs::read(&path).unwrap();
+    let meta = AppMeta {
+        app: &manifest,
+        icon: &Icon::default(),
+    };
+    let export = if cfg!(windows) {
+        dryn_pack::windows
+    } else {
+        dryn_pack::appimage
+    };
+    std::fs::write(&path, export(&template, &payload, meta).unwrap()).unwrap();
     let output = Command::new(&path).output().unwrap();
     // Windows may still be looking at it. The next run writes over it.
     let _ = std::fs::remove_file(path);
@@ -47,7 +56,7 @@ fn run(name: &str, source: &str) -> (bool, String, String) {
 }
 
 #[test]
-fn the_runtime_runs_the_app_at_its_end() {
+fn the_runtime_runs_the_app_in_it() {
     let source = include_str!("../../../examples/basics.ds");
     let (ok, out, errors) = run("app-basics", source);
     assert!(ok && errors.is_empty(), "{errors}");

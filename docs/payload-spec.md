@@ -193,8 +193,7 @@ Each template declares a **payload mode**.
 |---|---|---|
 | `asset` | File inside the package (`assets/dryn/app.dpk`) | Android |
 | `bundle` | File inside the bundle (`Resources/app.dpk`) | macOS, iOS |
-| `squashfs` | File inside the image (`usr/share/dryn/app.dpk`) | AppImage |
-| `overlay` | At the end of the executable, with trailer | Windows `.exe` |
+| `overlay` | Inside the executable, after its code, with trailer | Windows `.exe`, AppImage |
 | `sidecar` | File next to the executable | Windows `.msi` and Linux without AppImage |
 
 ### Interface in the runtime
@@ -315,9 +314,10 @@ Precise rules **[Decided]** (record 0023):
 - `dryn export windows [project]` gives an `.exe` for 64-bit processors, in `build/windows/` inside the project.
 - `dryn build [project]` leaves the `.dpk` in `build/`.
 - Only a project can be exported. Its `dryn.toml` needs `id` and `version`, of one to four numbers.
+- `id` is like `com.example.notes`: two or more parts joined with `.`. Each one starts with a letter and has letters without accents, digits, `-` or `_` (record 0027).
 - The window starts at 800 x 600. `dryn.toml` cannot change it yet.
 - `icon` in `dryn.toml` is a square PNG of 256 to 2048 pixels on each side, inside the project. The `.exe` carries it in 16, 20, 24, 32, 40, 48, 64 and 256 pixels. Without it, the app has the icon of Dryn (record 0024).
-- The icon goes in the `.exe`, not in the `.dpk`, for now.
+- The icon goes in the `.exe` or in the `.AppImage`, not in the `.dpk`, for now.
 
 **[Risk]** Patching icons and metadata of the Windows executable in pure Rust.
 
@@ -333,13 +333,18 @@ Precise rules **[Decided]** (record 0023):
 
 ### Linux (AppImage)
 
-- Replaces the content of the filesystem image.
-- Adds `app.dpk`, the icon and the `.desktop` file.
-- The `.desktop` file carries `Name[<lang>]=` per app language.
-- Rebuilds the compressed image.
+Precise rules **[Decided]** (record 0027):
 
-**[Risk]** Rewriting the image in pure Rust. Evaluate a squashfs writer.
-**[Open]** What starts the AppImage. The official program contains `libfuse` (LGPL-2.1), which needs the approval of Xarvox. The alternative is that the runtime of Dryn starts itself, with the payload in `overlay` mode, and the image only carries the icon and the `.desktop` file.
+- `dryn export linux [project]` gives an `.AppImage` for 64-bit processors, in `build/linux/` inside the project. Windows can make it too, but its files cannot say that they may run. In Linux, `chmod +x` allows it.
+- The program starts the app itself. Nothing has to be installed, not even FUSE.
+- The payload goes in `overlay` mode, before the list of sections that closes the program. A tool that copies only the program takes the app with it.
+- After the program there is an image, so that the tools of Linux recognize the app. It is a SquashFS 4.0 that is not compressed, with these files:
+  - `<id>.desktop`: the name in each language, the version, and whether it is a console program.
+  - `<id>.png` and `.DirIcon`: the icon, in 256 pixels.
+  - `AppRun`: starts the `.AppImage` that the variable `APPIMAGE` names, for the tools that take out the image.
+- The window tells the system the `id` of the app, and Linux finds the icon with it. It shows once the app is in the menu, which is done by tools such as Gear Lever or AppImageLauncher.
+- Options that start with `--appimage-` are for the official program. Here they end with code 127, without opening the app.
+- It needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12 and later ones.
 
 ### macOS (`.app`, `.dmg`)
 
@@ -462,7 +467,7 @@ pub trait Packager {
 ## 13. Open questions
 
 - [ ] Windows: overlay or PE resource?
-- [ ] Crates for ZIP, AXML, APK signing, MSI, squashfs.
+- [ ] Crates for ZIP, AXML, APK signing and MSI. Dryn writes the image of an AppImage itself (record 0027).
 - [x] Where templates are published: GitHub releases (record 0024).
 - [ ] Maximum template and runtime size.
 - [ ] Format of developer signing keys and their storage.

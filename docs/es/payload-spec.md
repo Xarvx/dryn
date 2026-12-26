@@ -195,8 +195,7 @@ Cada plantilla declara un **modo de payload**.
 |---|---|---|
 | `asset` | Archivo dentro del paquete (`assets/dryn/app.dpk`) | Android |
 | `bundle` | Archivo dentro del bundle (`Resources/app.dpk`) | macOS, iOS |
-| `squashfs` | Archivo dentro de la imagen (`usr/share/dryn/app.dpk`) | AppImage |
-| `overlay` | Al final del ejecutable, con cola | Windows `.exe` |
+| `overlay` | Dentro del ejecutable, después de su código, con cola | Windows `.exe`, AppImage |
 | `sidecar` | Archivo junto al ejecutable | Windows `.msi` y Linux sin AppImage |
 
 ### Interfaz en el runtime
@@ -317,9 +316,10 @@ Reglas precisas **[Decidido]** (registro 0023):
 - `dryn export windows [proyecto]` da un `.exe` para procesadores de 64 bits, en `build/windows/` dentro del proyecto.
 - `dryn build [proyecto]` deja el `.dpk` en `build/`.
 - Solo se puede exportar un proyecto. Su `dryn.toml` necesita `id` y `version`, de uno a cuatro números.
+- `id` es como `com.example.notes`: dos o más partes unidas con `.`. Cada una empieza por una letra y lleva letras sin acentos, dígitos, `-` o `_` (registro 0027).
 - La ventana empieza en 800 x 600. `dryn.toml` todavía no puede cambiarlo.
 - `icon`, en `dryn.toml`, es un PNG cuadrado de 256 a 2048 píxeles por lado, dentro del proyecto. El `.exe` lo lleva en 16, 20, 24, 32, 40, 48, 64 y 256 píxeles. Sin él, la app tiene el icono de Dryn (registro 0024).
-- Por ahora el icono va en el `.exe`, no en el `.dpk`.
+- Por ahora el icono va en el `.exe` o en la `.AppImage`, no en el `.dpk`.
 
 **[Riesgo]** Parchear iconos y metadatos del ejecutable de Windows en Rust puro.
 
@@ -335,13 +335,18 @@ Reglas precisas **[Decidido]** (registro 0023):
 
 ### Linux (AppImage)
 
-- Reemplaza el contenido de la imagen de sistema de archivos.
-- Agrega `app.dpk`, el icono y el archivo `.desktop`.
-- El archivo `.desktop` lleva `Name[<idioma>]=` por cada idioma de la app.
-- Reconstruye la imagen comprimida.
+Reglas precisas **[Decidido]** (registro 0027):
 
-**[Riesgo]** Reescribir la imagen en Rust puro. Evalúa un escritor de squashfs.
-**[Abierto]** Qué arranca la AppImage. El programa oficial contiene `libfuse` (LGPL-2.1), que necesita la aprobación de Xarvox. La alternativa es que el runtime de Dryn se arranque a sí mismo, con el payload en modo `overlay`, y la imagen lleve solo el icono y el archivo `.desktop`.
+- `dryn export linux [proyecto]` da una `.AppImage` para procesadores de 64 bits, en `build/linux/` dentro del proyecto. También se puede hacer desde Windows, pero sus archivos no pueden decir que tienen permiso para ejecutarse. En Linux se da con `chmod +x`.
+- El propio programa arranca la app. No hay que instalar nada, ni siquiera FUSE.
+- El payload va en modo `overlay`, antes de la lista de secciones que cierra el programa. Una herramienta que copie solo el programa se lleva también la app.
+- Después del programa hay una imagen, para que las herramientas de Linux reconozcan la app. Es un SquashFS 4.0 sin comprimir, con estos archivos:
+  - `<id>.desktop`: el nombre en cada idioma, la versión, y si es un programa de consola.
+  - `<id>.png` y `.DirIcon`: el icono, en 256 píxeles.
+  - `AppRun`: arranca la `.AppImage` que nombra la variable `APPIMAGE`, para las herramientas que sacan la imagen.
+- La ventana le dice al sistema el `id` de la app, y Linux encuentra con él el icono. Se ve cuando la app está en el menú, de lo que se ocupan herramientas como Gear Lever o AppImageLauncher.
+- Las opciones que empiezan por `--appimage-` son del programa oficial. Aquí terminan con el código 127, sin abrir la app.
+- Necesita glibc 2.35 o posterior: Ubuntu 22.04, Debian 12 y siguientes.
 
 ### macOS (`.app`, `.dmg`)
 
@@ -464,7 +469,7 @@ pub trait Packager {
 ## 13. Preguntas abiertas
 
 - [ ] Windows: ¿overlay o recurso PE?
-- [ ] Crates para ZIP, AXML, firma APK, MSI, squashfs.
+- [ ] Crates para ZIP, AXML, firma APK y MSI. La imagen de una AppImage la escribe el propio Dryn (registro 0027).
 - [x] Dónde se publican las plantillas: releases de GitHub (registro 0024).
 - [ ] Tamaño máximo de plantilla y del runtime.
 - [ ] Formato de claves de firma del desarrollador y su almacenamiento.

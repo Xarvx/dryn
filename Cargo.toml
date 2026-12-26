@@ -51,5 +51,7 @@ todo = "warn"
 module_name_repetitions = "allow"
 
 [profile.release]
-lto = "thin"
+# Slower to link, but a fifth smaller (record 0027).
+lto = "fat"
+codegen-units = 1
 strip = true

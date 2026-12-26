@@ -32,6 +32,9 @@ pub struct Icon {
 /// How to open the window.
 #[derive(Debug, Clone)]
 pub struct Options {
+    /// Which app it is, such as `com.example.notes`. Linux needs it to know the name and the icon of
+    /// the window.
+    pub id: Option<String>,
     /// Window title.
     pub title: String,
     /// Width in logical pixels.
@@ -195,12 +198,12 @@ fn present_cpu(
 #[cfg(windows)]
 fn with_icon(
     attributes: WindowAttributes,
-    icon: Option<&Icon>,
+    options: &Options,
     events: &ActiveEventLoop,
 ) -> WindowAttributes {
     use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
-    if icon.is_some() {
-        let icon = picture(icon);
+    if options.icon.is_some() {
+        let icon = picture(options);
         return attributes
             .with_window_icon(icon.clone())
             .with_taskbar_icon(icon);
@@ -216,17 +219,33 @@ fn with_icon(
         .with_taskbar_icon(own(32))
 }
 
-#[cfg(not(windows))]
+/// Linux finds the icon of a window with the id of its app.
+#[cfg(target_os = "linux")]
 fn with_icon(
     attributes: WindowAttributes,
-    icon: Option<&Icon>,
+    options: &Options,
     _: &ActiveEventLoop,
 ) -> WindowAttributes {
-    attributes.with_window_icon(picture(icon))
+    // It is for X11 too.
+    use winit::platform::wayland::WindowAttributesExtWayland;
+    let attributes = attributes.with_window_icon(picture(options));
+    match &options.id {
+        Some(id) => attributes.with_name(id, id),
+        None => attributes,
+    }
 }
 
-fn picture(icon: Option<&Icon>) -> Option<winit::window::Icon> {
-    let icon = icon?;
+#[cfg(not(any(windows, target_os = "linux")))]
+fn with_icon(
+    attributes: WindowAttributes,
+    options: &Options,
+    _: &ActiveEventLoop,
+) -> WindowAttributes {
+    attributes.with_window_icon(picture(options))
+}
+
+fn picture(options: &Options) -> Option<winit::window::Icon> {
+    let icon = options.icon.as_ref()?;
     winit::window::Icon::from_rgba(icon.pixels.clone(), icon.side, icon.side).ok()
 }
 
@@ -262,7 +281,7 @@ where
             .with_inner_size(LogicalSize::new(self.options.width, self.options.height))
             // Screen readers must be connected before it shows.
             .with_visible(false);
-        let attributes = with_icon(attributes, self.options.icon.as_ref(), events);
+        let attributes = with_icon(attributes, &self.options, events);
         let window = Arc::new(events.create_window(attributes).map_err(window_error)?);
         let wake = self.wake.clone();
         let adapter = accesskit_winit::Adapter::with_event_loop_proxy(events, &window, wake);

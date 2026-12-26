@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Zlib
 
-//! The runtime as a program: runs the app that `dryn export` put at the end of this file.
+//! The runtime as a program: runs the app that `dryn export` put into this file.
 
 // A console program changes this when it is exported.
 #![windows_subsystem = "windows"]
@@ -24,7 +24,19 @@ fn load() -> Result<(Payload, Program), String> {
     Ok((payload, program))
 }
 
+/// Whether a tool asks for what other AppImages do. It must not wait for a window to close.
+#[cfg(target_os = "linux")]
+fn asked_by_a_tool() -> bool {
+    let first = std::env::args_os().nth(1);
+    first.is_some_and(|a| a.as_encoded_bytes().starts_with(b"--appimage-"))
+}
+
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if asked_by_a_tool() {
+        eprintln!("this AppImage starts on its own; `unsquashfs` can open the image in it");
+        return ExitCode::from(127);
+    }
     let (payload, program) = match load() {
         Ok(loaded) => loaded,
         Err(e) => {
@@ -50,6 +62,7 @@ fn main() -> ExitCode {
         };
     };
     let options = Options {
+        id: Some(manifest.app_id.clone()),
         title: manifest.title().to_owned(),
         width: window.width,
         height: window.height,

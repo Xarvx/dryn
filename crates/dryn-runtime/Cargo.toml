@@ -19,6 +19,7 @@ thiserror = "2"
 
 [dev-dependencies]
 dryn-dscript = { path = "../dryn-dscript", version = "0.1.0-alpha.1" }
+dryn-pack = { path = "../dryn-pack", version = "0.1.0-alpha.1", features = ["export"] }
 
 [lints]
 workspace = true

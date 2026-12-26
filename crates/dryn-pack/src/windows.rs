@@ -3,27 +3,10 @@
 //! Windows `.exe`: the payload goes after the end of the executable, where Windows does not
 //! look.
 
-use crate::Icon;
 use editpe::types::{VersionU16, VersionU32};
 use editpe::{Image, VersionInfo, VersionStringTable};
 
-/// Why the executable cannot be written.
-#[derive(Debug, thiserror::Error)]
-#[error("cannot prepare the executable: {0}")]
-pub struct WindowsError(String);
-
-/// What Windows shows about the app.
-#[derive(Debug, Clone, Copy)]
-pub struct AppMeta<'a> {
-    /// Its name.
-    pub name: &'a str,
-    /// Its version, such as `0.1.0`.
-    pub version: &'a str,
-    /// Whether it writes to a console instead of opening a window.
-    pub console: bool,
-    /// Its icon.
-    pub icon: &'a Icon,
-}
+use crate::{AppMeta, ExportError, append};
 
 /// Up to four numbers. What follows a `-` or a `+` does not count.
 fn numbers(version: &str) -> Option<[u16; 4]> {
@@ -40,18 +23,11 @@ fn numbers(version: &str) -> Option<[u16; 4]> {
 /// # Errors
 ///
 /// Returns an error if the version is not made of numbers or the executable is not valid.
-pub fn windows(
-    template: &[u8],
-    payload: &[u8],
-    meta: AppMeta<'_>,
-) -> Result<Vec<u8>, WindowsError> {
-    let wrong = |e: &dyn std::fmt::Display| WindowsError(e.to_string());
-    let [major, minor, patch, build] = numbers(meta.version).ok_or_else(|| {
-        WindowsError(format!(
-            "`version = \"{}\"` is not like \"1.2.3\"",
-            meta.version
-        ))
-    })?;
+pub fn windows(template: &[u8], payload: &[u8], meta: AppMeta<'_>) -> Result<Vec<u8>, ExportError> {
+    let wrong = |e: &dyn std::fmt::Display| ExportError(e.to_string());
+    let (name, version) = (meta.app.title(), &meta.app.version);
+    let [major, minor, patch, build] = numbers(version)
+        .ok_or_else(|| wrong(&format!("`version = \"{version}\"` is not like \"1.2.3\"")))?;
     let mut image = Image::parse(template).map_err(|e| wrong(&e))?;
     let mut resources = image.resource_directory().cloned().unwrap_or_default();
 
@@ -66,10 +42,10 @@ pub fn windows(
         ..VersionStringTable::default()
     };
     for (key, value) in [
-        ("FileDescription", meta.name),
-        ("FileVersion", meta.version),
-        ("ProductName", meta.name),
-        ("ProductVersion", meta.version),
+        ("FileDescription", name),
+        ("FileVersion", version),
+        ("ProductName", name),
+        ("ProductVersion", version),
     ] {
         table.strings.insert(key.to_owned(), value.to_owned());
     }
@@ -86,12 +62,9 @@ pub fn windows(
         .set_resource_directory(resources)
         .map_err(|e| wrong(&e))?;
     // The template is a windowed program (2). A console program is 3.
-    image.set_subsystem(if meta.console { 3 } else { 2 });
-    // A signature starts at a multiple of 8 and has to follow the payload with nothing between.
+    image.set_subsystem(if meta.app.window.is_none() { 3 } else { 2 });
     let mut app = image.data().to_vec();
-    let end = (app.len() + payload.len()).next_multiple_of(8);
-    app.resize(end - payload.len(), 0);
-    app.extend(payload);
+    append(&mut app, payload);
     Ok(app)
 }
 

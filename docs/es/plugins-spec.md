@@ -308,7 +308,7 @@ Los plugins WASM (después de 1.0) sí ofrecen aislamiento real.
 |---|---|
 | Android | `lib/<abi>/libmi_extension.so` dentro del APK |
 | Windows | Junto al ejecutable, dentro del instalador |
-| Linux AppImage | Dentro de la imagen |
+| Linux AppImage | **[Abierto]** Nada abre la imagen (registro 0027) |
 | macOS | `Contents/Frameworks/` |
 | iOS | **No se permite carga dinámica.** Exige compilación completa |
 

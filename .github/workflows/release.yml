@@ -37,14 +37,12 @@ jobs:
           Compress-Archive "target/$folder" "target/release-files/$folder.zip"
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: templates
+          name: templates-windows
           path: target/release-files/
           if-no-files-found: error
 
-  # Not published yet: how a Linux app is packed is still to be decided.
   linux:
-    name: Linux (trial)
-    if: github.event_name == 'workflow_dispatch'
+    name: Linux
     # The oldest one: programs made here open on newer systems, and not the other way round.
     runs-on: ubuntu-22.04
     env:
@@ -55,23 +53,27 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Make the template
         run: cargo xtask template --archive target/release-files
-      # As `dryn export` does for Windows: the app goes after the program.
-      - name: Make two apps
+      - name: Export two apps
         run: |
-          cargo run --release -p dryn-cli -- build examples/notes
-          cargo run --release -p dryn-cli -- new hello
-          cargo run --release -p dryn-cli -- build hello
-          template=$(echo target/dryn-home/templates/*/base/app)
-          cat "$template" "examples/notes/build/Bloc de notas.dpk" > target/release-files/notes
-          cat "$template" hello/build/hello.dpk > target/release-files/hello
+          cargo build --package dryn-cli
+          target/debug/dryn new hello
+          target/debug/dryn export linux hello
+          target/debug/dryn export linux examples/notes
+          mkdir target/apps
+          mv hello/build/linux/*.AppImage examples/notes/build/linux/*.AppImage target/apps
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: linux-trial
+          name: templates-linux
           path: target/release-files/
           if-no-files-found: error
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-apps
+          path: target/apps/
+          if-no-files-found: error
 
-  linux-windows:
-    name: Linux windows (trial)
+  linux-apps:
+    name: Linux apps
     needs: linux
     strategy:
       fail-fast: false
@@ -82,13 +84,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: linux-trial
+          name: linux-apps
           path: files
-      - name: Install two desktops without a screen
+      - name: Install two desktops without a screen, and tools that read apps
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends weston xvfb imagemagick libxkbcommon-x11-0 libxcursor1 libxi6
-      - name: Open the apps
+          sudo apt-get install -qy --no-install-recommends weston xvfb x11-utils imagemagick libxkbcommon-x11-0 libxcursor1 libxi6 squashfs-tools 7zip desktop-file-utils
+      - name: Try the apps
         run: .github/try-linux.sh files shots
       - uses: actions/upload-artifact@v7.0.2
         if: always()
@@ -99,7 +101,7 @@ jobs:
   publish:
     name: Publish
     if: github.event_name == 'push'
-    needs: template
+    needs: [template, linux-apps]
     runs-on: ubuntu-24.04
     # Has the key that signs, and only gives it to tags of versions.
     environment: release
@@ -109,7 +111,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: actions/download-artifact@v8.0.2
         with:
-          name: templates
+          pattern: templates-*
+          merge-multiple: true
           path: files
       # A draft: a person looks at it and publishes it.
       - name: Create the release
@@ -121,6 +124,7 @@ jobs:
         run: |
           # The template looks for the tag of its own version.
           test -f "files/dryn-template-${TAG#v}-windows-x64-release.tar.zst"
+          test -f "files/dryn-template-${TAG#v}-linux-x64-release.tar.zst"
           test -f "files/dryn-${TAG#v}-windows-x64.zip"
           cd files
           sha256sum *.tar.zst *.zip > SHA256SUMS
