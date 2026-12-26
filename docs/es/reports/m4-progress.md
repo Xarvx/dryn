@@ -1,8 +1,8 @@
-<!-- source: docs/reports/m4-progress.md | hash: 58ae03569e61bc1d -->
+<!-- source: docs/reports/m4-progress.md | hash: e98adaad767f3107 -->
 
 # Avance de M4
 
-Fecha: 2026-12-23. Estado: **en curso.**
+Fecha: 2026-12-26. Estado: **en curso.**
 
 ## Hecho
 
@@ -15,8 +15,8 @@ Fecha: 2026-12-23. Estado: **en curso.**
 - Un `.exe` firmado encuentra su app: se salta la firma que va detrás. Probado con `signtool` y un certificado de prueba.
 - Campos privados (pendiente de M2): cada acceso dice el tipo del valor. El verificador comprueba que el campo sea público o que la función sea un método de ese tipo, y la máquina comprueba que el valor sea de verdad de ese tipo. También se rechaza crear desde otro archivo un `type` con campos privados.
 - `icon` en `dryn.toml`: lo muestran el `.exe` y la ventana. Sin él, muestran un icono sencillo de Dryn (registro 0024).
-- Un trabajo de CI que hace la plantilla de una etiqueta y la deja en una release en borrador. Se lanzó a mano y su plantilla funciona aquí; publicar un borrador no se ha probado, porque aún no hay ninguna etiqueta.
-- `dryn export` descarga la plantilla la primera vez y comprueba su firma (registro 0025).
+- Un trabajo de CI hace los archivos de una etiqueta, los firma y los deja en una release en borrador. Con él se publicó la versión preliminar `0.1.0-alpha.1` (registro 0026).
+- `dryn export` descarga la plantilla la primera vez y comprueba su firma (registro 0025). Probado con la versión preliminar publicada: funcionan el `dryn.exe` del ZIP, un proyecto nuevo y el Bloc de notas. La primera exportación tardó 6 s con la descarga y la siguiente 0,2 s.
 - Los programas llevan dentro el runtime de C (`crt-static`): sin él, el `.exe` pedía `VCRUNTIME140.dll`, que un Windows nuevo no tiene.
 
 ## Pruébalo
@@ -53,6 +53,5 @@ Copiado solo a una carpeta vacía, abre y cierra bien. Si cambia un byte de la a
 - `dryn inspect --json`.
 - Firmar desde `dryn export`. Por ahora hace falta una herramienta externa, como `signtool`.
 - El comando `dryn templates`.
-- Descargar una plantilla de GitHub de verdad: solo se ha probado con un servidor local, porque aún no hay ninguna versión publicada.
 - Plantillas `dev`, el nombre de la app en varios idiomas, y fuzzing con `cargo-fuzz`.
 - El `.exe` no se ha probado en otro equipo ni con un antivirus. Sin firma, Windows puede avisar al descargarlo.
