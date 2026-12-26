@@ -368,10 +368,18 @@ where
         let Some(window) = &self.window else {
             return Ok(());
         };
+        let found = match found {
+            Ok(found) => found,
+            // What is drawing already goes on.
+            Err(e) => {
+                self.stay_on_cpu(&e);
+                return Ok(());
+            }
+        };
         // Both cannot have the window at the same time.
         self.screen = None;
         let size = window.inner_size();
-        match found.and_then(|found| found.open(size.width, size.height)) {
+        match found.open(size.width, size.height) {
             Ok(gpu) => {
                 (self.ready)(&Backend::Gpu(gpu.name().to_owned()));
                 self.screen = Some(Screen::Gpu(Box::new(gpu)));

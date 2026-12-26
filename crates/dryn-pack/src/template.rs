@@ -10,10 +10,6 @@ use sha2::{Digest, Sha256};
 const SUMS: &str = "SHA256SUMS";
 const DESCRIPTOR: &str = "template.toml";
 const LICENSES: &str = "THIRD-PARTY-LICENSES.txt";
-const EXECUTABLE: &str = "base/app.exe";
-
-/// Everything in a published template, and nothing else.
-const FILES: [&str; 4] = [SUMS, LICENSES, EXECUTABLE, DESCRIPTOR];
 
 /// Largest file of a template, so that a small download cannot fill the memory.
 const MAX_FILE: u64 = 256 * 1024 * 1024;
@@ -51,6 +47,8 @@ pub enum TemplateError {
 pub enum Target {
     /// A Windows `.exe` for 64-bit Intel and AMD processors.
     WindowsX64,
+    /// A Linux program for 64-bit Intel and AMD processors.
+    LinuxX64,
 }
 
 impl Target {
@@ -59,7 +57,21 @@ impl Target {
     pub fn name(self) -> &'static str {
         match self {
             Self::WindowsX64 => "windows-x64",
+            Self::LinuxX64 => "linux-x64",
         }
+    }
+
+    /// The executable of its template.
+    fn executable(self) -> &'static str {
+        match self {
+            Self::WindowsX64 => "base/app.exe",
+            Self::LinuxX64 => "base/app",
+        }
+    }
+
+    /// Everything in its published template, and nothing else.
+    fn files(self) -> [&'static str; 4] {
+        [SUMS, LICENSES, self.executable(), DESCRIPTOR]
     }
 }
 
@@ -110,18 +122,20 @@ pub fn seal(
     executable: &[u8],
     licenses: &str,
 ) -> io::Result<()> {
+    let executable_name = target.executable();
     let descriptor = format!(
         "dryn_runtime = \"{}\"\ntarget = \"{}\"\nprofile = \"release\"\n\
-         payload_mode = \"overlay\"\npayload_path = \"app.exe\"\n\
+         payload_mode = \"overlay\"\npayload_path = \"{}\"\n\
          bytecode_versions = [{bytecode_version}]\nformat_major = 1\n",
         env!("CARGO_PKG_VERSION"),
-        target.name()
+        target.name(),
+        executable_name.trim_start_matches("base/")
     );
     std::fs::create_dir_all(folder.join("base"))?;
     let mut sums = String::new();
     for (name, bytes) in [
         (LICENSES, licenses.as_bytes()),
-        (EXECUTABLE, executable),
+        (executable_name, executable),
         (DESCRIPTOR, descriptor.as_bytes()),
     ] {
         std::fs::write(folder.join(name), bytes)?;
@@ -141,7 +155,7 @@ pub fn archive(home: &Path, target: Target) -> io::Result<(String, Vec<u8>)> {
     let name = name(target);
     let encoder = zstd::Encoder::new(Vec::new(), 19)?;
     let mut tar = tar::Builder::new(encoder);
-    for file in FILES {
+    for file in target.files() {
         let bytes = std::fs::read(folder.join(file))?;
         let mut header = tar::Header::new_gnu();
         header.set_size(bytes.len() as u64);
@@ -218,7 +232,8 @@ fn unpack(target: Target, archive: &[u8]) -> io::Result<Vec<(&'static str, Vec<u
     for entry in tar::Archive::new(zstd::Decoder::new(archive)?).entries()? {
         let entry = entry?;
         let path = entry.path_bytes().into_owned();
-        let known = FILES
+        let known = target
+            .files()
             .into_iter()
             .find(|file| format!("{folder}/{file}").as_bytes() == path)
             .filter(|file| files.iter().all(|(name, _)| name != file));
@@ -232,7 +247,7 @@ fn unpack(target: Target, archive: &[u8]) -> io::Result<Vec<(&'static str, Vec<u
         entry.take(MAX_FILE).read_to_end(&mut bytes)?;
         files.push((known, bytes));
     }
-    if files.len() == FILES.len() {
+    if files.len() == target.files().len() {
         Ok(files)
     } else {
         Err(io::ErrorKind::UnexpectedEof.into())
@@ -378,7 +393,10 @@ mod tests {
             }
             tar.into_inner().unwrap().finish().unwrap()
         };
-        let all = FILES.map(|file| format!("{folder}/{file}")).to_vec();
+        let all = target
+            .files()
+            .map(|file| format!("{folder}/{file}"))
+            .to_vec();
         assert_eq!(unpack(target, &pack(&all)).unwrap().len(), 4);
         assert!(unpack(target, &pack(&all[1..])).is_err());
         for extra in ["../evil", "/evil", "C:/evil", &all[0]] {

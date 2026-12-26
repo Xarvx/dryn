@@ -191,6 +191,12 @@ impl Painter {
             ..Default::default()
         }))
         .map_err(gpu_error)?;
+        // Some systems offer a GPU that is a program. For a window, our own drawing on the CPU
+        // takes less.
+        let info = adapter.get_info();
+        if surface.is_some() && info.device_type == wgpu::DeviceType::Cpu {
+            return Err(RenderError::Gpu(format!("{} is not a real one", info.name)));
+        }
         let format = format(&adapter)
             .ok_or_else(|| RenderError::Gpu("no usable surface format".to_owned()))?;
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

@@ -1,4 +1,4 @@
-<!-- source: docs/payload-spec.md | hash: 4e61a3b90d8a8f7a -->
+<!-- source: docs/payload-spec.md | hash: b53ae54d3072660f -->
 
 # Payload y plantillas de Dryn (borrador 0.2)
 
@@ -341,6 +341,7 @@ Reglas precisas **[Decidido]** (registro 0023):
 - Reconstruye la imagen comprimida.
 
 **[Riesgo]** Reescribir la imagen en Rust puro. Evalúa un escritor de squashfs.
+**[Abierto]** Qué arranca la AppImage. El programa oficial contiene `libfuse` (LGPL-2.1), que necesita la aprobación de Xarvox. La alternativa es que el runtime de Dryn se arranque a sí mismo, con el payload en modo `overlay`, y la imagen lleve solo el icono y el archivo `.desktop`.
 
 ### macOS (`.app`, `.dmg`)
 

@@ -339,6 +339,7 @@ Precise rules **[Decided]** (record 0023):
 - Rebuilds the compressed image.
 
 **[Risk]** Rewriting the image in pure Rust. Evaluate a squashfs writer.
+**[Open]** What starts the AppImage. The official program contains `libfuse` (LGPL-2.1), which needs the approval of Xarvox. The alternative is that the runtime of Dryn starts itself, with the payload in `overlay` mode, and the image only carries the icon and the `.desktop` file.
 
 ### macOS (`.app`, `.dmg`)
 

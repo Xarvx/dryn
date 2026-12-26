@@ -9,7 +9,20 @@ use std::process::{Command, ExitCode};
 
 use dryn_pack::Target;
 
-const TRIPLE: &str = "x86_64-pc-windows-msvc";
+/// What this system makes, and its name for Rust.
+const HOST: Option<(Target, &str)> = if cfg!(not(target_arch = "x86_64")) {
+    None
+} else if cfg!(windows) {
+    Some((Target::WindowsX64, "x86_64-pc-windows-msvc"))
+} else if cfg!(target_os = "linux") {
+    Some((Target::LinuxX64, "x86_64-unknown-linux-gnu"))
+} else {
+    None
+};
+
+fn host() -> Result<(Target, &'static str), String> {
+    HOST.ok_or_else(|| "this only works on 64-bit Windows and Linux".to_owned())
+}
 
 fn output(command: &mut Command) -> Result<String, String> {
     let output = command.output().map_err(|e| e.to_string())?;
@@ -94,7 +107,7 @@ fn third_party(root: &Path, package: &str, intro: &str) -> Result<String, String
         "--prefix=none",
         "--format={p}|{l}",
         "--target",
-        TRIPLE,
+        host()?.1,
     ]))?;
     let mut libraries: Vec<(String, String)> = tree
         .lines()
@@ -177,14 +190,12 @@ fn without_paths(root: &Path) -> Result<String, String> {
         // Single quotes: nothing inside is special in TOML.
         flags.extend([format!("'--remap-path-prefix={folder}={name}',")]);
     }
-    Ok(format!("target.{TRIPLE}.rustflags=[{flags}]"))
+    let triple = host()?.1;
+    Ok(format!("target.{triple}.rustflags=[{flags}]"))
 }
 
-/// Compiles a program to publish it, and returns its bytes.
-fn compile(root: &Path, package: &str, program: &str) -> Result<Vec<u8>, String> {
-    if !cfg!(all(windows, target_arch = "x86_64")) {
-        return Err("Dryn is only published for 64-bit Windows, and it is made there".to_owned());
-    }
+/// Compiles a program to publish it, and returns the name of its file and its bytes.
+fn compile(root: &Path, package: &str, program: &str) -> Result<(String, Vec<u8>), String> {
     let status = cargo(root)
         .args(["build", "--release", "--package", package])
         .arg("--config")
@@ -195,20 +206,22 @@ fn compile(root: &Path, package: &str, program: &str) -> Result<Vec<u8>, String>
     }
     let target = std::env::var_os("CARGO_TARGET_DIR");
     let target = target.map_or_else(|| root.join("target"), PathBuf::from);
-    let file = target.join("release").join(program);
-    fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
+    let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+    let file = target.join("release").join(&name);
+    let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok((name, bytes))
 }
 
 /// `dryn` and the texts that go with it, in the folder `out`.
 fn write_cli(root: &Path, out: &Path) -> Result<PathBuf, String> {
-    let program = compile(root, "dryn-cli", "dryn.exe")?;
+    let (name, program) = compile(root, "dryn-cli", "dryn")?;
     let intro = "Dryn contains the software listed here.";
     let licenses = third_party(root, "dryn-cli", intro)?;
     let license = fs::read(root.join("LICENSE")).map_err(|e| format!("LICENSE: {e}"))?;
     let wrong = |e: std::io::Error| format!("{}: {e}", out.display());
     fs::create_dir_all(out).map_err(wrong)?;
     for (name, bytes) in [
-        ("dryn.exe", program.as_slice()),
+        (name.as_str(), program.as_slice()),
         ("LICENSE.txt", &license),
         ("THIRD-PARTY-LICENSES.txt", licenses.as_bytes()),
     ] {
@@ -218,13 +231,14 @@ fn write_cli(root: &Path, out: &Path) -> Result<PathBuf, String> {
 }
 
 fn make(root: &Path) -> Result<PathBuf, String> {
-    let runtime = compile(root, "dryn-runtime", "dryn-runtime.exe")?;
+    let (target, _) = host()?;
+    let (_, runtime) = compile(root, "dryn-runtime", "dryn-runtime")?;
     let intro = "This app is made with Dryn and contains the software listed here.";
     let home = dryn_pack::home().ok_or("cannot find the user folder; set `DRYN_HOME`")?;
-    let folder = dryn_pack::folder(&home, Target::WindowsX64);
+    let folder = dryn_pack::folder(&home, target);
     dryn_pack::seal(
         &folder,
-        Target::WindowsX64,
+        target,
         dryn_vm::BYTECODE_VERSION,
         &runtime,
         &third_party(root, "dryn-runtime", intro)?,
@@ -237,7 +251,7 @@ fn make(root: &Path) -> Result<PathBuf, String> {
 fn archive(out: &Path) -> Result<PathBuf, String> {
     let home = dryn_pack::home().ok_or("cannot find the user folder; set `DRYN_HOME`")?;
     let wrong = |e: std::io::Error| format!("{}: {e}", out.display());
-    let (name, bytes) = dryn_pack::archive(&home, Target::WindowsX64).map_err(wrong)?;
+    let (name, bytes) = dryn_pack::archive(&home, host()?.0).map_err(wrong)?;
     fs::create_dir_all(out).map_err(wrong)?;
     fs::write(out.join(&name), bytes).map_err(wrong)?;
     Ok(out.join(name))

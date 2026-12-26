@@ -1,4 +1,4 @@
-<!-- source: docs/reports/m4-progress.md | hash: e98adaad767f3107 -->
+<!-- source: docs/reports/m4-progress.md | hash: c513dcf40d388df0 -->
 
 # Avance de M4
 
@@ -46,6 +46,22 @@ Windows 10, un i7 de 7.ª generación, para el Bloc de notas:
 | Memoria en uso | 143 MB (117 privados); no trabaja en reposo |
 
 Copiado solo a una carpeta vacía, abre y cierra bien. Si cambia un byte de la app, un diálogo dice que está dañada. Este equipo tiene las herramientas de desarrollo, así que **no** es uno limpio. La plantilla ya no contiene las carpetas del equipo que la compiló.
+
+## Linux, a prueba
+
+`cargo xtask template` hace también la plantilla de Linux de 64 bits. No se publica, y `dryn export linux` no existe: cómo se empaqueta la app sigue abierto (ver "Linux" en `docs/payload-spec.md`). Para la prueba, el payload va detrás del programa, como en Windows.
+
+| Dónde | Resultado |
+|---|---|
+| Ubuntu 26.04 en WSL 2, con Wayland | El Bloc de notas se abre y muestra lo mismo que en Windows. 78 MB en uso (9 privados), sin trabajo en reposo |
+| Ubuntu 22.04 y 26.04 en GitHub, sin pantalla, con Wayland y X11 | `.github/try-linux.sh` abre 5 veces el Bloc de notas en cada uno y mira lo que muestra X11 |
+
+- El programa ocupa 16,9 MB, por encima del objetivo de 15 MB. Comprimido, 5,2 MB.
+- Necesita glibc 2.35 (Ubuntu 22.04 o posterior), porque se compila ahí.
+- Con X11 necesita `libxkbcommon-x11`. Sin ella, la biblioteca de ventanas se cae (panic).
+- Una GPU que es solo un programa (Mesa tiene una) ya no dibuja ventanas, y sin GPU la ventana conserva lo que ya la dibujaba.
+- En WSL, la primera ventana tras arrancarlo suele hacer caer su escritorio, y la app se cierra. Las siguientes se abren. Pasa cuando la biblioteca de ventanas redibuja la barra de título. Los escritorios de GitHub no lo hacen, así que parece un error de WSL.
+- Sin probar: un equipo Linux real, una GPU real, la barra de título a la vista, los diálogos de abrir y guardar archivos, y un lector de pantalla.
 
 ## Sin hacer
 

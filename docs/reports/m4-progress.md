@@ -45,6 +45,22 @@ Windows 10, an i7 of 7th generation, for the Notepad:
 
 Copied alone to an empty folder, it opens and closes well. If a byte of the app changes, a dialog says that it is damaged. This computer has the development tools, so it is **not** a clean one. The template no longer contains the folders of the computer that compiled it.
 
+## Linux, on trial
+
+`cargo xtask template` also makes the template of 64-bit Linux. It is not published, and `dryn export linux` does not exist: how the app is packed is still open (see "Linux" in `docs/payload-spec.md`). For the trial, the payload goes after the program, as on Windows.
+
+| Where | Result |
+|---|---|
+| Ubuntu 26.04 in WSL 2, on Wayland | The Notepad opens and shows the same as on Windows. 78 MB in use (9 private), no work while idle |
+| Ubuntu 22.04 and 26.04 on GitHub, without a screen, on Wayland and X11 | `.github/try-linux.sh` opens the Notepad 5 times on each and looks at what X11 shows |
+
+- The program is 16.9 MB, over the goal of 15 MB. Compressed, it is 5.2 MB.
+- It needs glibc 2.35 (Ubuntu 22.04 or newer) because it is compiled there.
+- On X11 it needs `libxkbcommon-x11`. Without it, the library of windows panics.
+- A GPU that is only a program (Mesa has one) no longer draws windows, and without a GPU the window keeps what was already drawing it.
+- In WSL, the first window after starting it often makes its desktop crash, and the app closes. The next ones open. It happens when the library of windows draws the title bar again. The desktops of GitHub do not do it, so it looks like an error of WSL.
+- Not tried: a real Linux computer, a real GPU, the title bar by eye, the dialogs that open and save files, and a screen reader.
+
 ## Not done
 
 - AppImage.

@@ -41,6 +41,61 @@ jobs:
           path: target/release-files/
           if-no-files-found: error
 
+  # Not published yet: how a Linux app is packed is still to be decided.
+  linux:
+    name: Linux (trial)
+    if: github.event_name == 'workflow_dispatch'
+    # The oldest one: programs made here open on newer systems, and not the other way round.
+    runs-on: ubuntu-22.04
+    env:
+      DRYN_HOME: ${{ github.workspace }}/target/dryn-home
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Install toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Make the template
+        run: cargo xtask template --archive target/release-files
+      # As `dryn export` does for Windows: the app goes after the program.
+      - name: Make two apps
+        run: |
+          cargo run --release -p dryn-cli -- build examples/notes
+          cargo run --release -p dryn-cli -- new hello
+          cargo run --release -p dryn-cli -- build hello
+          template=$(echo target/dryn-home/templates/*/base/app)
+          cat "$template" "examples/notes/build/Bloc de notas.dpk" > target/release-files/notes
+          cat "$template" hello/build/hello.dpk > target/release-files/hello
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: linux-trial
+          path: target/release-files/
+          if-no-files-found: error
+
+  linux-windows:
+    name: Linux windows (trial)
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: linux-trial
+          path: files
+      - name: Install two desktops without a screen
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy --no-install-recommends weston xvfb imagemagick libxkbcommon-x11-0 libxcursor1 libxi6
+      - name: Open the apps
+        run: .github/try-linux.sh files shots
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots/
+
   publish:
     name: Publish
     if: github.event_name == 'push'
