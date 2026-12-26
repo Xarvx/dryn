@@ -39,11 +39,13 @@ is "icon" "$(identify -format '%m %w %h' "png:$work/image/.DirIcon")" "PNG 256 2
 is "app data" "$(desktop-file-validate "$work/image/$id.desktop" 2>&1)" ""
 is "opened from its image" "$(unsquashfs -no-progress -o "$(program_end "$hello")" -d "$work/hello" "$hello" > /dev/null \
     && APPIMAGE="$hello" "$work/hello/AppRun")" "Hello from hello"
+# Its name depends on the system.
+seven=$(command -v 7zz || command -v 7z)
 tail -c "+$(($(program_end "$notes") + 1))" "$notes" > "$work/image.sqfs"
-is "7-Zip" "$(7zz e -so "$work/image.sqfs" "$id.desktop" 2> /dev/null | head -1)" "[Desktop Entry]"
+is "7-Zip" "$("$seven" e -so "$work/image.sqfs" "$id.desktop" 2> /dev/null | head -1)" "[Desktop Entry]"
 # It does not look so far into a file. Gear Lever then uses `unsquashfs`, but only if 7-Zip has not
 # taken a part of the program for something else.
-is "7-Zip with the program" "$(7zz t "$notes" > /dev/null 2>&1; echo $?)" "2"
+is "7-Zip with the program" "$("$seven" t "$notes" > /dev/null 2>&1; echo $?)" "2"
 # The system opens the image too.
 mkdir "$work/mounted"
 sudo mount -o loop,ro,offset="$(program_end "$notes")" "$notes" "$work/mounted"

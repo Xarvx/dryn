@@ -13,8 +13,8 @@ HTML, CSS or embedded browser.
 ## Status
 
 **Early stage. Nothing is stable.** Formats, syntax and APIs can change until 1.0.
-DScript runs, apps open a window on Windows, and `dryn export windows` makes an `.exe`.
-Linux, macOS and phones have not been tried yet. See the [roadmap](docs/roadmap.md).
+DScript runs, apps open a window on Windows and Linux, and `dryn export` makes an `.exe` or an
+`.AppImage`. macOS and phones have not been tried yet. See the [roadmap](docs/roadmap.md).
 
 ## Try it on Windows
 
@@ -29,6 +29,8 @@ Linux, macOS and phones have not been tried yet. See the [roadmap](docs/roadmap.
 ```
 
 The first export downloads the template of that version, about 4 MB, and checks its signature.
+`dryn export linux hello` makes an `.AppImage`, also from Windows. The preview `0.1.0-alpha.1` does not
+have it yet.
 
 ## Documentation
 

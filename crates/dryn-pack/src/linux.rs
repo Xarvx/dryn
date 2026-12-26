@@ -87,7 +87,7 @@ pub fn appimage(
 ) -> Result<Vec<u8>, ExportError> {
     let wrong = |why: &str| ExportError(why.to_owned());
     let mut app =
-        with_payload(template, payload).ok_or_else(|| wrong("it is not a program for Linux"))?;
+        with_payload(template, payload).ok_or_else(|| wrong("the template is not a program for Linux"))?;
     let icon = meta.icon.png(ICON_SIDE);
     let icon = icon.map_err(|e| wrong(&e.to_string()))?;
     let id = &meta.app.app_id;

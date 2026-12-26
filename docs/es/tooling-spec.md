@@ -116,7 +116,7 @@ Reglas:
 | `dryn doc` | Genera documentación desde los comentarios `##` |
 | `dryn add <paquete>` | Agrega una dependencia |
 | `dryn remove <paquete>` | Quita una dependencia |
-| `dryn inspect <archivo.dpk>` | Muestra el contenido de un payload, también dentro de un `.exe` exportado |
+| `dryn inspect <archivo.dpk>` | Muestra el contenido de un payload, también dentro de una app exportada |
 | `dryn explain <código>` | Explica un código de error |
 | `dryn doctor` | Revisa el entorno y sugiere arreglos |
 | `dryn keys` | Crea y lista claves de firma |

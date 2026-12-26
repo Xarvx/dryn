@@ -114,7 +114,7 @@ Rules:
 | `dryn doc` | Generates documentation from `##` comments |
 | `dryn add <package>` | Adds a dependency |
 | `dryn remove <package>` | Removes a dependency |
-| `dryn inspect <file.dpk>` | Shows the content of a payload, also inside an exported `.exe` |
+| `dryn inspect <file.dpk>` | Shows the content of a payload, also inside an exported app |
 | `dryn explain <code>` | Explains an error code |
 | `dryn doctor` | Checks the environment and suggests fixes |
 | `dryn keys` | Creates and lists signing keys |
