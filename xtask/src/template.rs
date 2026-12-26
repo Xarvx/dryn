@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Zlib
 
-//! `cargo xtask template`: the runtime as a template for `dryn export`.
+//! What a version publishes: the runtime as a template for `dryn export`, and `dryn` itself.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -83,11 +83,13 @@ fn without_file(library: &str, license: &str) -> Result<String, String> {
     ))
 }
 
-/// The licenses of everything that ends up in the runtime. Equal texts appear once.
-fn third_party(root: &Path) -> Result<String, String> {
+/// The licenses of everything that ends up in the program of `package`. Equal texts appear
+/// once.
+fn third_party(root: &Path, package: &str, intro: &str) -> Result<String, String> {
     let tree = output(cargo(root).args([
         "tree",
-        "--package=dryn-runtime",
+        "--package",
+        package,
         "--edges=normal,no-proc-macro",
         "--prefix=none",
         "--format={p}|{l}",
@@ -130,7 +132,7 @@ fn third_party(root: &Path) -> Result<String, String> {
     add(read(root.join(font))?, "Noto Sans (font)");
     let rust = output(cargo(root).env_remove("CARGO").args(["-V"]))?;
     let mut out = format!(
-        "This app is made with Dryn and contains the software listed here.\n\n\
+        "{intro}\n\n\
          Libraries:\n{list}  Rust standard library ({}) - MIT OR Apache-2.0\n  \
          Noto Sans (font) - OFL-1.1\n",
         rust.trim()
@@ -178,22 +180,46 @@ fn without_paths(root: &Path) -> Result<String, String> {
     Ok(format!("target.{TRIPLE}.rustflags=[{flags}]"))
 }
 
-fn make(root: &Path) -> Result<PathBuf, String> {
+/// Compiles a program to publish it, and returns its bytes.
+fn compile(root: &Path, package: &str, program: &str) -> Result<Vec<u8>, String> {
     if !cfg!(all(windows, target_arch = "x86_64")) {
-        return Err("only the template of 64-bit Windows exists, and it is made there".to_owned());
+        return Err("Dryn is only published for 64-bit Windows, and it is made there".to_owned());
     }
     let status = cargo(root)
-        .args(["build", "--release", "--package=dryn-runtime"])
+        .args(["build", "--release", "--package", package])
         .arg("--config")
         .arg(without_paths(root)?)
         .status();
     if !status.map_err(|e| e.to_string())?.success() {
-        return Err("the runtime does not compile".to_owned());
+        return Err(format!("{package} does not compile"));
     }
     let target = std::env::var_os("CARGO_TARGET_DIR");
     let target = target.map_or_else(|| root.join("target"), PathBuf::from);
-    let runtime = target.join("release/dryn-runtime.exe");
-    let runtime = fs::read(&runtime).map_err(|e| format!("{}: {e}", runtime.display()))?;
+    let file = target.join("release").join(program);
+    fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+/// `dryn` and the texts that go with it, in the folder `out`.
+fn write_cli(root: &Path, out: &Path) -> Result<PathBuf, String> {
+    let program = compile(root, "dryn-cli", "dryn.exe")?;
+    let intro = "Dryn contains the software listed here.";
+    let licenses = third_party(root, "dryn-cli", intro)?;
+    let license = fs::read(root.join("LICENSE")).map_err(|e| format!("LICENSE: {e}"))?;
+    let wrong = |e: std::io::Error| format!("{}: {e}", out.display());
+    fs::create_dir_all(out).map_err(wrong)?;
+    for (name, bytes) in [
+        ("dryn.exe", program.as_slice()),
+        ("LICENSE.txt", &license),
+        ("THIRD-PARTY-LICENSES.txt", licenses.as_bytes()),
+    ] {
+        fs::write(out.join(name), bytes).map_err(wrong)?;
+    }
+    Ok(out.to_owned())
+}
+
+fn make(root: &Path) -> Result<PathBuf, String> {
+    let runtime = compile(root, "dryn-runtime", "dryn-runtime.exe")?;
+    let intro = "This app is made with Dryn and contains the software listed here.";
     let home = dryn_pack::home().ok_or("cannot find the user folder; set `DRYN_HOME`")?;
     let folder = dryn_pack::folder(&home, Target::WindowsX64);
     dryn_pack::seal(
@@ -201,7 +227,7 @@ fn make(root: &Path) -> Result<PathBuf, String> {
         Target::WindowsX64,
         dryn_vm::BYTECODE_VERSION,
         &runtime,
-        &third_party(root)?,
+        &third_party(root, "dryn-runtime", intro)?,
     )
     .map_err(|e| format!("{}: {e}", folder.display()))?;
     Ok(folder)
@@ -219,13 +245,21 @@ fn archive(out: &Path) -> Result<PathBuf, String> {
 
 pub(crate) fn template(root: &Path, out: Option<&Path>) -> ExitCode {
     let made = make(root).and_then(|folder| out.map_or(Ok(folder), archive));
+    finish("template", made)
+}
+
+pub(crate) fn cli(root: &Path, out: &Path) -> ExitCode {
+    finish("cli", write_cli(root, out))
+}
+
+fn finish(task: &str, made: Result<PathBuf, String>) -> ExitCode {
     match made {
         Ok(path) => {
-            println!("template: {}", path.display());
+            println!("{task}: {}", path.display());
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("template: {e}");
+            eprintln!("{task}: {e}");
             ExitCode::FAILURE
         }
     }

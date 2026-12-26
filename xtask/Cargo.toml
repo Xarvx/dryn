@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Repository tasks (`cargo xtask docs-sync`, `cargo xtask template`)."
 license.workspace = true
 edition.workspace = true
@@ -9,8 +9,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-pack = { path = "../crates/dryn-pack", version = "0.0.0", features = ["export"] }
-dryn-vm = { path = "../crates/dryn-vm", version = "0.0.0" }
+dryn-pack = { path = "../crates/dryn-pack", version = "0.1.0-alpha.1", features = ["export"] }
+dryn-vm = { path = "../crates/dryn-vm", version = "0.1.0-alpha.1" }
 
 [lints]
 workspace = true

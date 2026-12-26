@@ -2,13 +2,16 @@
 
 //! Repository tasks for Dryn.
 //!
-//! Usage: `cargo xtask docs-sync [--write]` or `cargo xtask template [--archive <folder>]`
+//! Usage: `cargo xtask docs-sync [--write]` `cargo xtask template [--archive <folder>]`
+//! or `cargo xtask cli <folder>`
 //!
 //! `docs-sync` checks that every canonical (English) document has a Spanish mirror
 //! under `docs/es/`, and that the mirror records the current hash of its source.
 //!
 //! `template` compiles the runtime of this system and puts it where `dryn export` looks for it.
 //! With `--archive` it also writes it as one file, ready to publish.
+//!
+//! `cli <folder>` compiles `dryn` and leaves it there with its licenses, ready to publish.
 
 mod template;
 
@@ -163,10 +166,13 @@ fn main() -> ExitCode {
         ["template", "--archive", out] => {
             return template::template(&repo_root(), Some(Path::new(out)));
         }
+        ["cli", out] => return template::cli(&repo_root(), Path::new(out)),
         _ => {}
     }
     if args.first().map(String::as_str) != Some("docs-sync") {
-        eprintln!("usage: cargo xtask docs-sync [--write] | template [--archive <folder>]");
+        eprintln!(
+            "usage: cargo xtask docs-sync [--write] | template [--archive <folder>] | cli <folder>"
+        );
         return ExitCode::from(2);
     }
     let write = args.iter().any(|a| a == "--write");

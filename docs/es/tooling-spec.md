@@ -1,4 +1,4 @@
-<!-- source: docs/tooling-spec.md | hash: e72e6fecea3ba126 -->
+<!-- source: docs/tooling-spec.md | hash: 17761571ded65a65 -->
 
 # Herramientas del desarrollador de Dryn (borrador 0.2)
 
@@ -473,6 +473,7 @@ test "counter goes up":
 
 - Instaladores para Windows, macOS y Linux.
 - Un único binario `dryn`. Studio se abre con `dryn studio`.
+- Por ahora, cada versión publica en GitHub un ZIP con `dryn.exe` para Windows de 64 bits (registro 0026).
 - `dryn doctor` revisa el entorno: versión, plantillas, claves y herramientas opcionales.
 - Las actualizaciones piden confirmación.
 - El proyecto declara su versión de Dryn. El CLI avisa si no coincide.

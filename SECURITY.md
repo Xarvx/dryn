@@ -1,6 +1,6 @@
 # Security policy
 
-Dryn is in its design stage and has no released versions yet.
+Dryn is at an early stage and only publishes previews. Only the latest one gets fixes.
 
 ## Reporting a vulnerability
 

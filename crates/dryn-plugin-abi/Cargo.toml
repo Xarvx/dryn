@@ -1,6 +1,6 @@
 [package]
 name = "dryn-plugin-abi"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "C ABI of native plugins."
 license.workspace = true
 edition.workspace = true

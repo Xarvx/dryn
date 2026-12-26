@@ -1,4 +1,4 @@
-<!-- source: docs/roadmap.md | hash: f890d6c5e20c51c2 -->
+<!-- source: docs/roadmap.md | hash: 2cc7c6de99d6eac9 -->
 
 # Hoja de ruta de Dryn (borrador 0.2)
 
@@ -383,4 +383,5 @@ Un cambio está terminado cuando:
 - [ ] Equipo: uno o varios agentes en paralelo, y cómo se reparten los hitos.
 - [ ] Qué hitos requieren aprobación del dueño antes de pasar al siguiente.
 - [ ] Alojamiento de la documentación. El repositorio y las plantillas van en GitHub (registro 0024).
-- [ ] Nombre y alcance del primer lanzamiento público (por ejemplo, 0.1 tras M4).
+- [x] Primer lanzamiento público: la versión preliminar `0.1.0-alpha.1` (registro 0026).
+- [ ] Alcance de 0.1.0.

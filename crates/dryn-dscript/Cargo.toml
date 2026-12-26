@@ -1,6 +1,6 @@
 [package]
 name = "dryn-dscript"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "DScript lexer, parser, AST and bytecode compiler."
 license.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-vm = { path = "../dryn-vm", version = "0.0.0" }
+dryn-vm = { path = "../dryn-vm", version = "0.1.0-alpha.1" }
 unicode-ident = "1.0.27"
 unicode-normalization = "0.1.26"
 

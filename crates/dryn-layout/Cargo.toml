@@ -1,6 +1,6 @@
 [package]
 name = "dryn-layout"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Layout engine (flex and grid, logical properties)."
 license.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-core = { path = "../dryn-core", version = "0.1.0-alpha.1" }
 taffy = { version = "0.17", default-features = false, features = ["std", "taffy_tree", "flexbox", "grid"] }
 
 [lints]

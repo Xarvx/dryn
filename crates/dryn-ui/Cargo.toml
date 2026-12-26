@@ -1,6 +1,6 @@
 [package]
 name = "dryn-ui"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Widgets and UI tree."
 license.workspace = true
 edition.workspace = true
@@ -9,14 +9,14 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-core = { path = "../dryn-core", version = "0.0.0" }
-dryn-layout = { path = "../dryn-layout", version = "0.0.0" }
-dryn-render = { path = "../dryn-render", version = "0.0.0" }
-dryn-text = { path = "../dryn-text", version = "0.0.0" }
+dryn-core = { path = "../dryn-core", version = "0.1.0-alpha.1" }
+dryn-layout = { path = "../dryn-layout", version = "0.1.0-alpha.1" }
+dryn-render = { path = "../dryn-render", version = "0.1.0-alpha.1" }
+dryn-text = { path = "../dryn-text", version = "0.1.0-alpha.1" }
 
 [dev-dependencies]
 png = "0.18"
-dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
+dryn-platform = { path = "../dryn-platform", version = "0.1.0-alpha.1" }
 
 [lints]
 workspace = true

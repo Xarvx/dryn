@@ -1,6 +1,6 @@
 [package]
 name = "dryn-pack"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Payload, injection, alignment and signing."
 license.workspace = true
 edition.workspace = true
@@ -13,7 +13,7 @@ publish = false
 export = ["dep:editpe", "dep:png", "dep:aws-lc-rs", "dep:sha2", "dep:tar", "dep:toml_edit"]
 
 [dependencies]
-dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-core = { path = "../dryn-core", version = "0.1.0-alpha.1" }
 aws-lc-rs = { version = "1", optional = true }
 blake3 = "1.8"
 ciborium = "0.2"

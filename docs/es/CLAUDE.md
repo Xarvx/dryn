@@ -1,4 +1,4 @@
-<!-- source: CLAUDE.md | hash: 576fa093306617df -->
+<!-- source: CLAUDE.md | hash: 2f01c61c73c2b782 -->
 
 # Dryn
 
@@ -551,6 +551,7 @@ Primer hito de producto: una app tipo bloc de notas en DScript, exportada como e
 - [ ] Registro público de paquetes y su seguridad.
 - [ ] Crates de ZIP, firma de APK y MSI.
 - [x] CI de plantillas: publica plantillas firmadas en las releases de GitHub (registros 0024 y 0025).
+- [x] Primera versión preliminar: `0.1.0-alpha.1`, con `dryn.exe` y la plantilla (registro 0026).
 - [x] Arquitectura de render, diseño y animación (borrador en `docs/render-spec.md`).
 - [x] Accesibilidad desde el diseño (puente: AccessKit, registro 0017).
 - [x] Bibliotecas de dibujo, texto y ventanas para escritorio (registro 0017).

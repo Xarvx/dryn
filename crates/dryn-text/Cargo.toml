@@ -1,6 +1,6 @@
 [package]
 name = "dryn-text"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Fonts, text shaping, editing and IME."
 license.workspace = true
 edition.workspace = true
@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash"] }
-dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-core = { path = "../dryn-core", version = "0.1.0-alpha.1" }
 unicode-segmentation = "1.14"
 
 [lints]

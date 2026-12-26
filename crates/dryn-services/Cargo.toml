@@ -1,6 +1,6 @@
 [package]
 name = "dryn-services"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Permissions, notifications, sensors and system services."
 license.workspace = true
 edition.workspace = true

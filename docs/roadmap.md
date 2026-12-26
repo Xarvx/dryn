@@ -381,4 +381,5 @@ A change is done when:
 - [ ] Team: one or several parallel agents, and how milestones are split.
 - [ ] Which milestones require owner approval before moving to the next.
 - [ ] Hosting of the documentation. The repository and the templates go on GitHub (record 0024).
-- [ ] Name and scope of the first public release (for example, 0.1 after M4).
+- [x] First public release: the preview `0.1.0-alpha.1` (record 0026).
+- [ ] Scope of 0.1.0.

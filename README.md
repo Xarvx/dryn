@@ -16,6 +16,20 @@ HTML, CSS or embedded browser.
 DScript runs, apps open a window on Windows, and `dryn export windows` makes an `.exe`.
 Linux, macOS and phones have not been tried yet. See the [roadmap](docs/roadmap.md).
 
+## Try it on Windows
+
+1. Download `dryn-<version>-windows-x64.zip` from the [releases](https://github.com/Xarvx/dryn/releases)
+   and unpack it. `dryn.exe` is not signed yet, so Windows may warn when you open it.
+2. In a terminal, from the folder of `dryn.exe`:
+
+```
+.\dryn new hello
+.\dryn run hello
+.\dryn export windows hello
+```
+
+The first export downloads the template of that version, about 4 MB, and checks its signature.
+
 ## Documentation
 
 Start with [`CLAUDE.md`](CLAUDE.md) and the [`docs/`](docs/) folder.

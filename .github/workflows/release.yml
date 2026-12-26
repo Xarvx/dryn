@@ -1,5 +1,5 @@
-# Publishes the templates of a version when its tag (such as `v0.1.0`) is pushed. It can also be
-# started by hand: then the files stay in the run and nothing is published.
+# Publishes `dryn` and the templates of a version when its tag (such as `v0.1.0`) is pushed. It can
+# also be started by hand: then the files stay in the run and nothing is published.
 name: Release
 
 on:
@@ -15,7 +15,7 @@ env:
 
 jobs:
   template:
-    name: Template for Windows
+    name: Windows
     runs-on: windows-2025
     env:
       DRYN_HOME: ${{ github.workspace }}\target\dryn-home
@@ -26,6 +26,15 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       - name: Make the template
         run: cargo xtask template --archive target/release-files
+      - name: Make dryn
+        run: |
+          $version = ((cargo pkgid -p dryn-cli) -split '[#@]')[-1]
+          $folder = "dryn-$version-windows-x64"
+          cargo xtask cli "target/$folder"
+          if ($LASTEXITCODE) { exit 1 }
+          $shown = & "target/$folder/dryn.exe" --version
+          if ($LASTEXITCODE -or $shown -notlike "*$version*") { throw "dryn does not run: $shown" }
+          Compress-Archive "target/$folder" "target/release-files/$folder.zip"
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: templates
@@ -57,12 +66,15 @@ jobs:
         run: |
           # The template looks for the tag of its own version.
           test -f "files/dryn-template-${TAG#v}-windows-x64-release.tar.zst"
+          test -f "files/dryn-${TAG#v}-windows-x64.zip"
           cd files
-          sha256sum *.tar.zst > SHA256SUMS
+          sha256sum *.tar.zst *.zip > SHA256SUMS
           (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem")
           openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in SHA256SUMS -out SHA256SUMS.sig
           rm "$RUNNER_TEMP/key.pem"
           # With the key that `dryn` carries: a wrong secret must not publish anything.
           { printf '302a300506032b6570032100' | xxd -r -p; cat ../crates/dryn-pack/assets/templates.pub; } > "$RUNNER_TEMP/public.der"
           openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$RUNNER_TEMP/public.der" -in SHA256SUMS -sigfile SHA256SUMS.sig
-          gh release create "$TAG" --draft --verify-tag --title "Dryn $TAG" --generate-notes *
+          # A version with a hyphen, such as `0.1.0-alpha.1`, is a preview.
+          preview=(); case "$TAG" in *-*) preview=(--prerelease) ;; esac
+          gh release create "$TAG" --draft "${preview[@]}" --verify-tag --title "Dryn $TAG" --generate-notes *

@@ -550,6 +550,7 @@ First product milestone: a notepad-style app in DScript, exported as an executab
 - [ ] Public package registry and its security.
 - [ ] ZIP, APK signing and MSI crates.
 - [x] Template CI: publishes signed templates in GitHub releases (records 0024 and 0025).
+- [x] First preview: `0.1.0-alpha.1`, with `dryn.exe` and the template (record 0026).
 - [x] Render, layout and animation architecture (draft in `docs/render-spec.md`).
 - [x] Accessibility by design (bridge: AccessKit, record 0017).
 - [x] Drawing, text and window libraries for desktop (record 0017).

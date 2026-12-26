@@ -1,6 +1,6 @@
 [package]
 name = "dryn-platform"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Windows, input and system access (per platform)."
 license.workspace = true
 edition.workspace = true
@@ -9,8 +9,8 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-core = { path = "../dryn-core", version = "0.0.0" }
-dryn-render = { path = "../dryn-render", version = "0.0.0" }
+dryn-core = { path = "../dryn-core", version = "0.1.0-alpha.1" }
+dryn-render = { path = "../dryn-render", version = "0.1.0-alpha.1" }
 accesskit = "0.25"
 accesskit_winit = "0.34"
 arboard = { version = "3.7", default-features = false }

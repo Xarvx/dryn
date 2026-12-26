@@ -1,6 +1,6 @@
 [package]
 name = "dryn-cli"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Command line interface: the `dryn` binary."
 license.workspace = true
 edition.workspace = true
@@ -9,12 +9,12 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-fmt = { path = "../dryn-fmt", version = "0.0.0" }
-dryn-pack = { path = "../dryn-pack", version = "0.0.0", features = ["export"] }
-dryn-platform = { path = "../dryn-platform", version = "0.0.0" }
-dryn-runtime = { path = "../dryn-runtime", version = "0.0.0" }
-dryn-vm = { path = "../dryn-vm", version = "0.0.0" }
-dryn-dscript = { path = "../dryn-dscript", version = "0.0.0" }
+dryn-fmt = { path = "../dryn-fmt", version = "0.1.0-alpha.1" }
+dryn-pack = { path = "../dryn-pack", version = "0.1.0-alpha.1", features = ["export"] }
+dryn-platform = { path = "../dryn-platform", version = "0.1.0-alpha.1" }
+dryn-runtime = { path = "../dryn-runtime", version = "0.1.0-alpha.1" }
+dryn-vm = { path = "../dryn-vm", version = "0.1.0-alpha.1" }
+dryn-dscript = { path = "../dryn-dscript", version = "0.1.0-alpha.1" }
 reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls"] }
 toml_edit = { version = "0.25.22", default-features = false, features = ["parse"] }
 

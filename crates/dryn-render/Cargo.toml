@@ -1,6 +1,6 @@
 [package]
 name = "dryn-render"
-version = "0.0.0"
+version = "0.1.0-alpha.1"
 description = "Own renderer: display list, GPU and CPU backends."
 license.workspace = true
 edition.workspace = true
@@ -9,7 +9,7 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-dryn-core = { path = "../dryn-core", version = "0.0.0" }
+dryn-core = { path = "../dryn-core", version = "0.1.0-alpha.1" }
 bytemuck = { version = "1.25", features = ["derive"] }
 pollster = "1.0"
 thiserror = "2.0"

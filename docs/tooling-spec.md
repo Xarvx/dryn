@@ -471,6 +471,7 @@ test "counter goes up":
 
 - Installers for Windows, macOS and Linux.
 - A single `dryn` binary. Studio opens with `dryn studio`.
+- For now, each version publishes a ZIP with `dryn.exe` for 64-bit Windows on GitHub (record 0026).
 - `dryn doctor` checks the environment: version, templates, keys and optional tools.
 - Updates ask for confirmation.
 - The project declares its Dryn version. The CLI warns if it does not match.
